@@ -911,7 +911,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     };
     if (h264) {
         const VideoInfo info = videoInfo(track.configType, config);
-        if (software || std::getenv("FFAMP_OWN_H264") || info.chroma != 1 || info.bitDepth > 8 || info.bitDepthChroma > 8) return ownH264();
+        if (software || std::getenv("FFAMP_OWN_H264") || info.interlaced || info.chroma != 1 || info.bitDepth > 8 || info.bitDepthChroma > 8) return ownH264();
     }
     if (own || vp8 || apv || (vp9 && track.alpha) || (software && (vp9 || av1)) || (jpeg && !(d.shape.chromaX && d.shape.chromaY))) return softly();
     if (vc1 || msmpeg4) {

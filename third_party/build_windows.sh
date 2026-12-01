@@ -154,7 +154,7 @@ fi
 if step vpx; then
 fetch https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz 1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a vpx v1.17.0.tar.gz
 sed -i 's/^PORTS_SRCS-$(CONFIG_MSVS) += float_control_word.asm/PORTS_SRCS-yes += float_control_word.asm/' vpx_ports/vpx_ports.mk
-CC="clang --target=x86_64-pc-windows-msvc" CXX="clang++ --target=x86_64-pc-windows-msvc" AR=llvm-ar LD="clang --target=x86_64-pc-windows-msvc" \
+CC="clang --target=x86_64-pc-windows-msvc -fno-addrsig" CXX="clang++ --target=x86_64-pc-windows-msvc -fno-addrsig" AR=llvm-ar LD="clang --target=x86_64-pc-windows-msvc" \
     ./configure --target=x86_64-win64-gcc --as=nasm --prefix="$PREFIX" --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-shared --enable-static \
     --enable-vp9-highbitdepth --enable-multithread >/dev/null
 for file in Makefile config.mk *-win64-gcc.mk; do sed -i "s#$(pwd)#$(pwd -W)#g" $file; done

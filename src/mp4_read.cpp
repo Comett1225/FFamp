@@ -275,7 +275,7 @@ void videoKind(Track& track) {
     parseElementaryStream(View{track.config.data(), track.config.size()}, stream);
     int kind = stream.objectTypeIndication;
     if (kind == 0x20) return;
-    c = kind >= 0x60 && kind <= 0x65 ? fourcc("mp2v") : kind == 0x6A ? fourcc("mp1v") : kind == 0x6C ? fourcc("jpeg") : c;
+    c = kind >= 0x60 && kind <= 0x65 ? fourcc("mp2v") : kind == 0x6A ? fourcc("mp1v") : kind == 0x6C ? fourcc("jpeg") : kind == 0x6D ? fourcc("png ") : c;
     if (c != fourcc("mp4v")) {
         track.configType = 0;
         track.config.clear();

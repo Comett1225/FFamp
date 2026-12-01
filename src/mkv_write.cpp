@@ -112,6 +112,7 @@ Entry describe(const TrackSpec& spec) {
     else if (is("ec-3")) e = {"A_EAC3", {}, false, false};
     else if (is("mp1v")) e = {"V_MPEG1", {}, false, false};
     else if (is("mp2v")) e = {"V_MPEG2", {}, false, false};
+    else if (is("FFV1")) e = {"V_FFV1", spec.configType == fourcc("bmih") ? std::vector<uint8_t>(spec.config.size() > 40 ? spec.config.begin() + 40 : spec.config.end(), spec.config.end()) : spec.config, false, false};
     else if (is("alac")) e = {"A_ALAC", spec.config.size() >= 24 ? std::vector<uint8_t>(spec.config.end() - 24, spec.config.end()) : std::vector<uint8_t>(), true, false};
     else if (is("fLaC")) {
         e = {"A_FLAC", {'f', 'L', 'a', 'C', 0x80, 0, 0, uint8_t(spec.config.size())}, true, false};

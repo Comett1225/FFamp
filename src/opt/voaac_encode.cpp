@@ -10,6 +10,7 @@ namespace {
 
 const size_t kFrame = 1024;
 const int kDelay = 1600;
+const int kLead = 2048 - kDelay;
 
 struct VoAac : AacCore {
     VO_AUDIO_CODECAPI api = {};
@@ -97,7 +98,9 @@ std::unique_ptr<AacCore> openVoAac(int rate, int channels, int bitrate, std::str
     settings.adtsUsed = 0;
     if (encoder->api.SetParam(encoder->handle, VO_PID_AAC_ENCPARAM, &settings) != VO_ERR_NONE) return fail("the AAC encoder refused these settings");
     encoder->channels = channels;
-    encoder->priming = kDelay;
+    encoder->priming = kDelay + kLead;
+    encoder->pending.assign(size_t(kLead) * size_t(channels), 0);
+    encoder->fed = kLead;
     encoder->packet.resize(8192);
     return encoder;
 }

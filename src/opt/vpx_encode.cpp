@@ -101,7 +101,8 @@ std::unique_ptr<SoftEncoder> openVpxEncoder(const EncodeSpec& spec, std::string*
     StreamShape shape;
     shape.width = spec.width;
     shape.height = spec.height;
-    shape.color.primaries = shape.color.transfer = shape.color.matrix = 1;
+    if (spec.color.known) shape.color = spec.color;
+    shape.color.full = false;
     encoder->record = vp9Config(shape, spec.fps, spec.bitrate);
     return encoder;
 }

@@ -870,17 +870,28 @@ std::unique_ptr<Reader> openMatroska(const std::string& path, std::string* error
             at = body + e.size;
             continue;
         }
-        if (fits && e.id == kAttachments && reader->cover.empty() && reader->master(body, e.size, held)) {
-            children(View{held.data(), held.size()}, [&](uint32_t id, View file) {
+        if (fits && e.id == kAttachments && reader->cover.empty()) {
+            const auto walk = [&](uint64_t from, uint64_t to, const auto& visit) {
+                while (to - from >= 2) {
+                    const size_t look = size_t(std::min<uint64_t>(to - from, 12));
+                    const uint8_t* q = source.view(from, look);
+                    Element c;
+                    if (!q || !element(q, look, c) || c.open || c.size > to - from - c.head) return;
+                    visit(c.id, from + c.head, c.size);
+                    from += c.head + c.size;
+                }
+            };
+            walk(body, body + e.size, [&](uint32_t id, uint64_t file, uint64_t fileSize) {
                 if (id != 0x61A7 || !reader->cover.empty()) return;
                 std::string mime;
-                View data;
-                children(file, [&](uint32_t inner, View value) {
-                    if (inner == 0x4660) mime = text(value);
-                    else if (inner == 0x465C) data = value;
+                uint64_t dataAt = 0, dataSize = 0;
+                walk(file, file + fileSize, [&](uint32_t inner, uint64_t valueAt, uint64_t valueSize) {
+                    const uint8_t* q = inner == 0x4660 && valueSize && valueSize <= 256 ? source.view(valueAt, size_t(valueSize)) : nullptr;
+                    if (q) mime = text(View{q, size_t(valueSize)});
+                    else if (inner == 0x465C) dataAt = valueAt, dataSize = valueSize;
                 });
                 for (const char* kind : {"image/gif", "image/jpeg", "image/png", "image/tiff"}) {
-                    if (mime.compare(0, strlen(kind), kind) == 0 && data.n) reader->cover.assign(data.p, data.p + data.n);
+                    if (mime.compare(0, strlen(kind), kind) == 0 && dataSize && reader->master(dataAt, dataSize, held)) reader->cover = held;
                 }
             });
             at = body + e.size;

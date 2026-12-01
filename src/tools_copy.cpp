@@ -531,6 +531,7 @@ bool joinCopies(const JoinJob& job, const Progress& progress, std::string* error
             int64_t extra = 0;
             ParameterSets sets;
             bool annexed = false;
+            bool narrow = false;
         };
         std::vector<Lane> lanes;
         for (size_t h = 0; h < heads.size(); ++h) {
@@ -538,6 +539,8 @@ bool joinCopies(const JoinJob& job, const Progress& progress, std::string* error
             if (!track) continue;
             Lane lane{track, &heads[h], int(h), 0, {}, 0, {}, false};
             lane.annexed = h == 0 && annexed && lane.sets.read(track->config);
+            lane.narrow = h == 0 && annexed && (track->config.size() <= 4 || (track->config[4] & 3) != 3);
+            if (lane.narrow && !lane.annexed) return fail(error, "copying a packet failed");
             for (uint32_t i = 0; i < track->samples.size(); ++i) lane.decodeOrder.push_back(i);
             lanes.push_back(std::move(lane));
         }
@@ -580,6 +583,7 @@ bool joinCopies(const JoinJob& job, const Progress& progress, std::string* error
             if (!sources[k].reader->read(*best->track, index, buffer.data())) return fail(error, "copying a packet failed");
             const std::vector<uint8_t>* packet = &buffer;
             if (best->annexed && best->sets.rewrite(buffer.data(), buffer.size(), rewritten)) packet = &rewritten;
+            else if (best->narrow) return fail(error, "copying a packet failed");
             if (!writer->write(heads[size_t(best->slot)].out, packet->data(), packet->size(), pts, dts, uint32_t(std::max<int64_t>(duration, 0)), s.sync)) return fail(error, "copying a packet failed");
             lastDts[best->slot] = dts;
             if (best->slot == 1) soundEnd = std::max(soundEnd, dts + std::max(duration, usualSound));

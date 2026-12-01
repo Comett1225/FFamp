@@ -116,7 +116,7 @@ if have_ffmpeg; then
     mkdir -p $C
     if python3 cover_check.py make $C; then
         coverjudged() { python3 cover_check.py same "$@" > $C/check.log 2>&1 || { cat $C/check.log; return 1; }; }
-        for f in v23.mp3 covr.m4a picture.flac id3.aiff id3.wav attached.mka picture.wma picture.ogg picture.opus id3.aac; do
+        for f in v23.mp3 covr.m4a picture.flac id3.aiff id3.wav attached.mka fonted.mka picture.wma picture.ogg picture.opus id3.aac; do
             check "cover picture of $f (JPEG) as FFmpeg's attached picture, fitted to 300" coverjudged $C/$f 300 45
         done
         for f in v24png.mp3 covr.m4b; do

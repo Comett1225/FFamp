@@ -53,6 +53,9 @@ def make(folder):
     ff("-i", j("tone.wav"), "-i", j("cover.jpg"), *pic, "-c:a", "flac", j("picture.flac"))
     ff("-i", j("tone.wav"), "-i", j("cover.jpg"), *pic, "-c:a", "pcm_s16be", "-write_id3v2", "1", j("id3.aiff"))
     ff("-i", j("tone.wav"), "-attach", j("cover.jpg"), "-metadata:s:t", "mimetype=image/jpeg", "-c:a", "libopus", j("attached.mka"))
+    open(j("font.ttf"), "wb").write(os.urandom(3 << 20))
+    ff("-i", j("tone.wav"), "-attach", j("font.ttf"), "-metadata:s:t:0", "mimetype=font/ttf", "-attach", j("cover.jpg"), "-metadata:s:t:1", "mimetype=image/jpeg",
+       "-c:a", "libopus", j("fonted.mka"))
     ff("-i", j("tone.wav"), "-c:a", "wmav2", j("plain.wma"))
     with_wm_picture(j("plain.wma"), j("cover.jpg"), j("picture.wma"))
     tag = id3_tag(j("v23.mp3"))

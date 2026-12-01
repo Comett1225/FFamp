@@ -372,3 +372,12 @@ if have_ffmpeg; then
     tool compress $T/hlg.mp4 $T/hlg_small.mp4 --size 64x48 --fps 10 --bitrate 200000 --audio none
     check "compress keeps the HLG and BT.2020 labels of the source, as the app's FFmpeg command copies them" eval "[ \"\$($FFPROBE -v error -select_streams v:0 -show_entries stream=color_space,color_transfer,color_primaries -of csv=p=0 $T/hlg_small.mp4 | tr -d '\r')\" = 'bt2020nc,arib-std-b67,bt2020' ]"
 fi
+if [ "$SYSTEM" = Windows ]; then
+    long=$T/$(printf 'a-folder-name-that-makes-the-path-long-%s/' 1 2 3 4 5 6 7)
+    mkdir -p "$long"
+    long=$(cygpath -m "$PWD/$long")
+    cp $FX/clip.mp4 "$long/clip.mp4"
+    check "a file in a folder past 260 characters can be read" eval "$A probe '$long/clip.mp4' | grep -q video"
+    check "trim writes into a folder past 260 characters" eval "tool trim '$long/clip.mp4' '$long/trimmed.mp4' --start 0.5 --end 1.5 && [ -s '$long/trimmed.mp4' ]"
+    rm -rf $T/a-folder-name-that-makes-the-path-long-1
+fi

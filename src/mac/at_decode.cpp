@@ -67,6 +67,15 @@ struct SystemAudio : PacketDecoder {
             list.mBuffers[0].mData = scratch;
             UInt32 frames = kPull;
             OSStatus status = AudioConverterFillComplexBuffer(converter, input, this, &frames, &list, nullptr);
+            if (order == kAudioChannelLayoutTag_WAVE_6_1) {
+                for (UInt32 i = 0; i < frames; ++i) {
+                    float* f = scratch + size_t(i) * 7;
+                    const float centre = f[4];
+                    f[4] = f[5];
+                    f[5] = f[6];
+                    f[6] = centre;
+                }
+            }
             out.insert(out.end(), scratch, scratch + size_t(frames) * size_t(channels));
             if (status == kStarved) break;
             if (status != noErr) {
@@ -286,6 +295,7 @@ std::unique_ptr<PacketDecoder> openSystemAudio(const Track& track, const std::ve
     decoder->rate = int(from.mSampleRate);
     decoder->channels = int(from.mChannelsPerFrame);
     decoder->packetFrames = int(from.mFramesPerPacket);
+    if (decoder->order == kAudioChannelLayoutTag_WAVE_6_1) decoder->layout = 0x13F;
     return decoder;
 }
 

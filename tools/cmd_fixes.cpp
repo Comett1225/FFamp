@@ -376,11 +376,7 @@ bool flacChannels() {
 }
 
 bool channelOrder() {
-#ifdef __APPLE__
-    const size_t sixOne[7] = {0, 1, 2, 3, 4, 5, 6};
-#else
     const size_t sixOne[7] = {0, 1, 2, 3, 6, 4, 5};
-#endif
     const std::pair<const char*, bool> files[] = {{"alac_61.m4a", true}, {"aac_61.m4a", false}, {"aac_71.m4a", false}};
     for (const auto& [name, exact] : files) {
         auto reader = Reader::open(fixtures + "/fixes/" + name);

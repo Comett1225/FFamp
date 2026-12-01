@@ -189,6 +189,14 @@ def sweep(only=None):
                         print("SAME %-22s %-14s FFmpeg's command fails too (or the downloader never strips this type)" % (name, operation))
                     else:
                         bad(name, operation, text or "the output does not decode cleanly")
+        if video:
+            checks += 1
+            code, pixels, text = run([AMEDIA, "frames-out", path, "--count", 20, "--size", "160x120", "--format", "rgb24"])
+            sink = stem + "_sink.mp4"
+            made = subprocess.run([AMEDIA, "frames-in", sink, "--size", "160x120", "--fps", "25", "--format", "rgb24"] + (["--audio-from", path] if has_sound else []), input=pixels, capture_output=True)
+            streams = run([FFPROBE, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", sink])[1].decode().split() if made.returncode == 0 else []
+            if code != 0 or made.returncode != 0 or not clean(sink) or ("audio" in streams) != has_sound:
+                bad(name, "frames-in", (text or made.stderr.decode(errors="replace").strip() or "the output does not decode cleanly or lost its sound"))
         if has_sound:
             for operation, command, output in [
                 ("extract-aac", ["extract-audio", path, stem + "_sound.m4a", "--aac"], stem + "_sound.m4a"),

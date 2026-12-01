@@ -84,6 +84,8 @@ std::unique_ptr<SoftEncoder> openX264(const EncodeSpec& spec, std::string* error
     p.b_vfr_input = 1;
     p.rc.i_rc_method = X264_RC_ABR;
     p.rc.i_bitrate = std::max(1, spec.bitrate / 1000);
+    p.rc.i_vbv_max_bitrate = p.rc.i_bitrate;
+    p.rc.i_vbv_buffer_size = p.rc.i_bitrate * 2;
     p.i_keyint_max = std::max(1, spec.keyInterval);
     p.i_keyint_min = std::min(p.i_keyint_min, p.i_keyint_max);
     if (!spec.reorder) p.i_bframe = 0;

@@ -243,7 +243,8 @@ $F -i $FX/clip.mp4 -vn -map 0:a:0 -c:a $FF_AAC -b:a 96k -movflags +faststart $T/
 check "extract to AAC: length, bitrate and sound like FFmpeg's" judged sound_like $T/sound.m4a $T/ff_sound.m4a 96000
 $F -i $FX/clip.mp4 -vn -map 0:a:0 -c:a libmp3lame -b:a 128k $T/ff_sound.mp3
 check "extract to MP3: length, bitrate and sound like FFmpeg's" judged sound_like $T/sound.mp3 $T/ff_sound.mp3 128000
-$F -ss 0.500000 -noautorotate -i $FX/clip.mp4 -t 2.000000 -map 0:v:0 -map "0:a:0?" -vf scale=160:90,fps=15 -c:v $FF_H264 -b:v 200000 -g 15 -pix_fmt yuv420p \
+case "$SYSTEM" in Linux) SMALL_H264="$FF_H264 -maxrate 200000 -bufsize 400000" ;; Windows) SMALL_H264="libx264 -preset veryfast -profile:v high -maxrate 200000 -bufsize 400000" ;; *) SMALL_H264="$FF_H264" ;; esac
+$F -ss 0.500000 -noautorotate -i $FX/clip.mp4 -t 2.000000 -map 0:v:0 -map "0:a:0?" -vf scale=160:90,fps=15 -c:v $SMALL_H264 -b:v 200000 -g 15 -pix_fmt yuv420p \
     -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -c:a $FF_AAC -b:a 64k -movflags +faststart $T/ff_small.mp4
 check "compress: size, frames, length and frame times like FFmpeg's" judged against $T/small.mp4 $T/ff_small.mp4 18
 check "compress: picture quality against the source not below FFmpeg's" judged quality $FX/clip.mp4 $T/small.mp4 $T/ff_small.mp4 0.5 15

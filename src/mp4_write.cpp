@@ -47,7 +47,8 @@ bool needsConfig(uint32_t codec) {
 
 bool storable(const TrackSpec& spec) {
     if (isPcm(spec)) return spec.bits == 8 || spec.bits == 16 || spec.bits == 24 || spec.bits == 32 || (spec.floating && spec.bits == 64);
-    return needsConfig(spec.codec) || isProRes(spec.codec) || isDolby(spec.codec) || isMpegAudio(spec.codec) || spec.codec == fourcc("vp09") || spec.codec == fourcc("vp08") || visualObjectType(spec.codec);
+    return needsConfig(spec.codec) || isProRes(spec.codec) || isDolby(spec.codec) || isMpegAudio(spec.codec) || spec.codec == fourcc("vp09") || spec.codec == fourcc("vp08") || visualObjectType(spec.codec) ||
+           spec.codec == fourcc("dts ") || spec.codec == fourcc("h263");
 }
 
 bool setsInBand(const TrackSpec& spec) {
@@ -89,6 +90,7 @@ std::vector<uint8_t> descriptor(uint32_t objectType, uint32_t streamType, const 
 std::vector<uint8_t> elementaryStream(const TrackSpec& spec) {
     if (isMpegAudio(spec.codec)) return descriptor(spec.sampleRate > 24000 ? 0x6B : 0x69, 0x15, {});
     if (spec.codec == fourcc("vorb")) return descriptor(0xDD, 0x15, spec.config);
+    if (spec.codec == fourcc("dts ")) return descriptor(0xA9, 0x15, {});
     if (spec.configType != fourcc("ASC ")) return spec.config;
     return descriptor(0x40, 0x15, spec.config);
 }
@@ -272,7 +274,7 @@ void soundEntry(Bytes& b, const Out& t, bool quickTime) {
         soundStart(b, 1, spec.channels, 16, 0xFFFE, rate);
         soundExtension(b, rate >= 32000 ? 1152 : 576, 0, spec.channels);
         b.close(at);
-    } else if (isMpegAudio(spec.codec) || spec.codec == fourcc("vorb")) {
+    } else if (isMpegAudio(spec.codec) || spec.codec == fourcc("vorb") || spec.codec == fourcc("dts ")) {
         size_t at = open(fourcc("mp4a"));
         soundStart(b, 0, spec.channels, 16, 0, rate);
         child(b, fourcc("esds"), elementaryStream(spec));
@@ -398,7 +400,7 @@ void sampleEntry(Bytes& b, const Out& t, bool quickTime) {
     }
     const bool proRes = isProRes(spec.codec);
     const uint32_t visual = visualObjectType(spec.codec);
-    const uint32_t named = spec.codec == fourcc("avc1") && setsInBand(spec) ? fourcc("avc3") : spec.codec == fourcc("hvc1") && setsInBand(spec) ? fourcc("hev1") : spec.codec;
+    const uint32_t named = spec.codec == fourcc("avc1") && setsInBand(spec) ? fourcc("avc3") : spec.codec == fourcc("hvc1") && setsInBand(spec) ? fourcc("hev1") : spec.codec == fourcc("h263") && !quickTime ? fourcc("s263") : spec.codec;
     size_t at = b.open(visual && !quickTime ? fourcc("mp4v") : spec.codec == fourcc("mp1v") ? fourcc("m1v ") : spec.codec == fourcc("mp2v") ? fourcc("m2v1") : named);
     b.zero(6);
     b.u16(1);
@@ -416,6 +418,7 @@ void sampleEntry(Bytes& b, const Out& t, bool quickTime) {
     b.u16(0xFFFF);
     if (spec.codec == fourcc("vp09") || spec.codec == fourcc("vp08")) child(b, fourcc("vpcC"), vpConfig(t));
     else if (spec.codec == fourcc("mp4v")) child(b, fourcc("esds"), spec.config);
+    else if (spec.codec == fourcc("h263")) child(b, fourcc("d263"), {'F', 'F', 'M', 'P', 0, 0x0A, 0});
     else if (visual) {
         if (!quickTime) child(b, fourcc("esds"), descriptor(visual, 0x11, {}));
     } else if (!proRes) child(b, spec.codec == fourcc("avc1") ? fourcc("avcC") : spec.codec == fourcc("hvc1") ? fourcc("hvcC") : spec.codec == fourcc("apv1") ? fourcc("apvC") : fourcc("av1C"), spec.config);
@@ -892,8 +895,8 @@ bool Mp4Writer::finish(std::string* error) {
         if (needsConfig(t.spec.codec) && t.spec.config.size() < least) return fail("a track has no codec configuration");
         if (t.spec.codec == fourcc("fLaC") && t.spec.config.size() != 34) return fail("a track has no codec configuration");
         if (impl->brand == Mp4Brand::M4a && t.spec.kind != Kind::Audio) return fail("an M4A file holds sound only");
-        if (impl->brand == Mp4Brand::M4a && (isMpegAudio(t.spec.codec) || t.spec.codec == fourcc("vorb") || t.spec.codec == fourcc("ec-3"))) return fail("M4A files cannot hold this codec");
-        if (impl->brand == Mp4Brand::QuickTime && (t.spec.codec == fourcc("Opus") || t.spec.codec == fourcc("fLaC") || t.spec.codec == fourcc("vp09") || t.spec.codec == fourcc("vp08") || t.spec.codec == fourcc("vorb") || t.spec.codec == fourcc(".mp2")))
+        if (impl->brand == Mp4Brand::M4a && (isMpegAudio(t.spec.codec) || t.spec.codec == fourcc("vorb") || t.spec.codec == fourcc("ec-3") || t.spec.codec == fourcc("dts "))) return fail("M4A files cannot hold this codec");
+        if (impl->brand == Mp4Brand::QuickTime && (t.spec.codec == fourcc("Opus") || t.spec.codec == fourcc("fLaC") || t.spec.codec == fourcc("vp09") || t.spec.codec == fourcc("vp08") || t.spec.codec == fourcc("vorb") || t.spec.codec == fourcc(".mp2") || t.spec.codec == fourcc("dts ")))
             return fail("QuickTime files cannot hold this codec");
         if (isDolby(t.spec.codec) && dolbySpecific(t.spec.codec, t.opening.data(), t.opening.size()).empty()) return fail("a track has no codec configuration");
         prepare(t);

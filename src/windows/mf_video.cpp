@@ -390,9 +390,10 @@ struct MfVideoEncoder : SoftEncoder {
         MFSetAttributeRatio(out.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
         out->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         out->SetUINT32(MF_MT_MPEG2_PROFILE, spec.hevc ? UINT32(eAVEncH265VProfile_Main_420_8) : UINT32(eAVEncH264VProfile_High));
-        out->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
-        out->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
-        out->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+        const Color c = spec.color.known ? spec.color : Color{true};
+        out->SetUINT32(MF_MT_VIDEO_PRIMARIES, c.primaries == 9 ? MFVideoPrimaries_BT2020 : c.primaries == 5 ? MFVideoPrimaries_BT470_2_SysBG : c.primaries == 6 || c.primaries == 7 ? MFVideoPrimaries_SMPTE170M : MFVideoPrimaries_BT709);
+        out->SetUINT32(MF_MT_TRANSFER_FUNCTION, c.transfer == 16 ? MFVideoTransFunc_2084 : c.transfer == 18 ? MFVideoTransFunc_HLG : c.transfer == 14 || c.transfer == 15 ? MFVideoTransFunc_2020 : MFVideoTransFunc_709);
+        out->SetUINT32(MF_MT_YUV_MATRIX, c.matrix == 9 || c.matrix == 10 ? MFVideoTransferMatrix_BT2020_10 : c.matrix == 5 || c.matrix == 6 ? MFVideoTransferMatrix_BT601 : MFVideoTransferMatrix_BT709);
         out->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
         if (FAILED(transform->SetOutputType(0, out.Get(), 0))) return false;
         in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);

@@ -92,7 +92,8 @@ std::unique_ptr<SoftEncoder> openVpxEncoder(const EncodeSpec& spec, std::string*
     vpx_codec_control(&encoder->context, VP8E_SET_CPUUSED, std::clamp(speed, 0, 9));
     vpx_codec_control(&encoder->context, VP9E_SET_ROW_MT, 1);
     vpx_codec_control(&encoder->context, VP9E_SET_TILE_COLUMNS, columns);
-    vpx_codec_control(&encoder->context, VP9E_SET_COLOR_SPACE, VPX_CS_BT_709);
+    const int matrix = spec.color.known ? spec.color.matrix : 1;
+    vpx_codec_control(&encoder->context, VP9E_SET_COLOR_SPACE, matrix == 9 || matrix == 10 ? VPX_CS_BT_2020 : matrix == 5 || matrix == 6 ? VPX_CS_BT_601 : VPX_CS_BT_709);
     vpx_codec_control(&encoder->context, VP9E_SET_COLOR_RANGE, VPX_CR_STUDIO_RANGE);
     StreamShape shape;
     shape.width = spec.width;

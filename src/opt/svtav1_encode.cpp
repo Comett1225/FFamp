@@ -103,9 +103,9 @@ std::unique_ptr<SoftEncoder> openSvtAv1(const EncodeSpec& spec, std::string* err
     settings.target_bit_rate = uint32_t(spec.bitrate);
     settings.under_shoot_pct = 5;
     settings.intra_period_length = std::max(spec.keyInterval, 1) - 1;
-    settings.color_primaries = EB_CICP_CP_BT_709;
-    settings.transfer_characteristics = EB_CICP_TC_BT_709;
-    settings.matrix_coefficients = EB_CICP_MC_BT_709;
+    settings.color_primaries = static_cast<decltype(settings.color_primaries)>(spec.color.known ? spec.color.primaries : 1);
+    settings.transfer_characteristics = static_cast<decltype(settings.transfer_characteristics)>(spec.color.known ? spec.color.transfer : 1);
+    settings.matrix_coefficients = static_cast<decltype(settings.matrix_coefficients)>(spec.color.known ? spec.color.matrix : 1);
     settings.color_range = EB_CR_STUDIO_RANGE;
     if (svt_av1_enc_set_parameter(encoder->handle, &settings) != EB_ErrorNone) return fail("the AV1 encoder refused these settings");
     if (svt_av1_enc_init(encoder->handle) != EB_ErrorNone) return fail("the AV1 encoder refused these settings");

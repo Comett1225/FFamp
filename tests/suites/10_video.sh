@@ -64,3 +64,13 @@ $A transcode $O/h264_720.mp4 $O/compress.mp4 --codec hevc --bitrate 2000000
 check "compress output is clean" clean $O/compress.mp4
 check "compress output opens in AVFoundation" ../build/avcheck $O/compress.mp4
 
+if have_ffmpeg; then
+    $F -f lavfi -i "testsrc2=s=640x360:r=30,noise=alls=12:allf=t" -t 3 -pix_fmt yuv420p -f rawvideo $O/busy.yuv
+    for c in h264 hevc; do
+        $A encode $O/rate_$c.mp4 --video $O/busy.yuv --size 640x360 --fps 30 --codec $c --bitrate 500000 > /dev/null 2>&1
+        check "$c at 500 kbit/s on busy pictures stays within 15 % of the rate (system encoder, data-rate limit)" eval "r=\$($FFPROBE -v error -select_streams v -show_entries stream=bit_rate -of csv=p=0 $O/rate_$c.mp4); [ \$r -ge 425000 ] && [ \$r -le 575000 ]"
+        $A encode $O/soft_$c.mp4 --video $O/busy.yuv --size 640x360 --fps 30 --codec $c --bitrate 1500000 --software > /dev/null 2>&1
+        check "$c through the software encoder (x264 or x265) when asked: 90 frames that decode cleanly" eval "[ \"\$($FFPROBE -v error -count_frames -select_streams v -show_entries stream=codec_name,nb_read_frames -of csv=p=0 $O/soft_$c.mp4)\" = '$c,90' ] && clean $O/soft_$c.mp4"
+    done
+    rm -f $O/busy.yuv
+fi

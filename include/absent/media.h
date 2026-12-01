@@ -221,6 +221,8 @@ struct EncodeSpec {
     bool bgra = false;
     uint32_t codec = 0;
     int speed = -1;
+    Color color{true};
+    bool software = false;
 };
 
 class VideoEncoder {

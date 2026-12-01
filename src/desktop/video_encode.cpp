@@ -59,7 +59,7 @@ std::unique_ptr<VideoEncoder> VideoEncoder::open(const EncodeSpec& spec, std::st
     else if (!e.spec.hevc && codec != fourcc("avc1")) return fail("video codec not supported by this encoder");
     else {
         std::string problem;
-        e.soft = openPlatformEncoder(e.spec, &problem);
+        if (!spec.software) e.soft = openPlatformEncoder(e.spec, &problem);
         if (!e.soft) e.soft = e.spec.hevc ? openX265(e.spec, &problem) : openX264(e.spec, &problem);
         if (!e.soft && error) *error = problem;
     }

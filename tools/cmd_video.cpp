@@ -188,6 +188,7 @@ int encode(const Args& args) {
     spec.codec = codec;
     spec.speed = int(args.number("speed", -1));
     spec.reorder = !args.has("no-reorder");
+    spec.software = args.has("software");
     spec.bgra = bgra;
     auto encoder = VideoEncoder::open(spec, &error);
     if (!encoder) return fail(error);

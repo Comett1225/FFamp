@@ -92,9 +92,9 @@ std::unique_ptr<SoftEncoder> openX265(const EncodeSpec& spec, std::string* error
     p->bEmitInfoSEI = 0;
     p->vui.bEnableVideoSignalTypePresentFlag = 1;
     p->vui.bEnableColorDescriptionPresentFlag = 1;
-    p->vui.colorPrimaries = 1;
-    p->vui.transferCharacteristics = 1;
-    p->vui.matrixCoeffs = 1;
+    p->vui.colorPrimaries = spec.color.known ? spec.color.primaries : 1;
+    p->vui.transferCharacteristics = spec.color.known ? spec.color.transfer : 1;
+    p->vui.matrixCoeffs = spec.color.known ? spec.color.matrix : 1;
     p->vui.videoFormat = 5;
     if (x265_param_apply_profile(p, "main") < 0) return fail("the HEVC software encoder refused these settings");
     encoder->encoder = x265_encoder_open(p);

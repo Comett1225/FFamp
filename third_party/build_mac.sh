@@ -41,6 +41,7 @@ with_configure() {
     make install >/dev/null
 }
 
+if [ -z "${ONLY:-}" ]; then
 fetch https://ftp.osuosl.org/pub/xiph/releases/opus/opus-1.6.1.tar.gz 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1 opus
 with_cmake -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF
 
@@ -93,8 +94,25 @@ cd build/generic
 CC="clang" CFLAGS="$FLAGS" LDFLAGS="$FLAGS" ./configure --host="$HOST" --prefix="$PREFIX" --disable-assembly >/dev/null
 make -j"$JOBS" >/dev/null
 make install >/dev/null
+fi
 
-for lib in opus ogg vorbis mp3lame mpg123 oapv vpx dav1d SvtAv1Enc xvidcore; do
+if [ -z "${ONLY:-}" ] || [ "$ONLY" = x264 ]; then
+fetch https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2 6eeb82934e69fd51e043bd8c5b0d152839638d1ce7aa4eea65a3fedcf83ff224 x264
+CC="clang" ./configure --host="$HOST" --prefix="$PREFIX" --libdir="$PREFIX/lib" --enable-static --enable-pic --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420 \
+    --disable-lavf --disable-swscale --disable-ffms --disable-gpac --disable-lsmash --extra-cflags="$FLAGS" --extra-ldflags="$FLAGS" >/dev/null
+make -j"$JOBS" >/dev/null
+make install >/dev/null
+fi
+
+if [ -z "${ONLY:-}" ] || [ "$ONLY" = x265 ]; then
+fetch https://download.videolan.org/pub/videolan/x265/x265_4.2.tar.gz 40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210 x265
+cd source
+ASSEMBLY=ON
+[ "$ARCH" = x86_64 ] && ASSEMBLY=OFF
+with_cmake -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON -DHIGH_BIT_DEPTH=OFF -DENABLE_HDR10_PLUS=OFF -DENABLE_ASSEMBLY=$ASSEMBLY
+fi
+
+for lib in ${ONLY:-opus ogg vorbis mp3lame mpg123 oapv vpx dav1d SvtAv1Enc xvidcore x264 x265}; do
     file="$PREFIX/lib/lib$lib.a"
     [ -f "$file" ] || { echo "missing $file" >&2; exit 1; }
     lipo -archs "$file" | grep -qx "$ARCH" || { echo "$file is not $ARCH only" >&2; exit 1; }

@@ -7,11 +7,13 @@ namespace absent {
 struct Scaler::Impl {
     int width = 0;
     int height = 0;
+    bool keep = false;
 };
 
-Scaler::Scaler(int width, int height) : impl(new Impl) {
+Scaler::Scaler(int width, int height, const Color* keep) : impl(new Impl) {
     impl->width = width;
     impl->height = height;
+    impl->keep = keep != nullptr;
 }
 
 Scaler::~Scaler() = default;
@@ -23,7 +25,7 @@ void* Scaler::fit(const Frame& frame) {
     p.color = frame.color;
     p.color.full = source->picture.color.full;
     std::vector<uint8_t> planar;
-    if (p.color.full || (p.color.known && !p.color.guessed && p.color.matrix != 1 && p.color.matrix != 2)) {
+    if (p.color.full || (!impl->keep && p.color.known && !p.color.guessed && p.color.matrix != 1 && p.color.matrix != 2)) {
         std::vector<uint8_t> bgra;
         if (!pictureToLayout(p, impl->width, impl->height, PixelLayout::Bgra, bgra)) return nullptr;
         planar.resize(pixelBytes(PixelLayout::I420, impl->width, impl->height));

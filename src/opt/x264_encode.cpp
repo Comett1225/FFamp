@@ -89,9 +89,9 @@ std::unique_ptr<SoftEncoder> openX264(const EncodeSpec& spec, std::string* error
     if (!spec.reorder) p.i_bframe = 0;
     p.b_repeat_headers = 0;
     p.b_annexb = 0;
-    p.vui.i_colorprim = 1;
-    p.vui.i_transfer = 1;
-    p.vui.i_colmatrix = 1;
+    p.vui.i_colorprim = spec.color.known ? spec.color.primaries : 1;
+    p.vui.i_transfer = spec.color.known ? spec.color.transfer : 1;
+    p.vui.i_colmatrix = spec.color.known ? spec.color.matrix : 1;
     p.vui.b_fullrange = 0;
     if (x264_param_apply_profile(&p, "high") < 0) return fail("the H.264 software encoder refused these settings");
     auto encoder = std::make_unique<X264Encoder>();

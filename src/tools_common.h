@@ -53,7 +53,7 @@ bool joinCopies(const JoinJob& job, const Progress& progress, std::string* error
 
 class Scaler {
 public:
-    Scaler(int width, int height);
+    Scaler(int width, int height, const Color* keep = nullptr);
     ~Scaler();
     void* fit(const Frame& frame);
 

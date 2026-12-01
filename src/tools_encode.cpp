@@ -51,6 +51,7 @@ struct VideoOut {
         picture.width = spec.width;
         picture.height = spec.height;
         picture.rotation = rotation;
+        picture.color = spec.color;
         track = file.add(picture);
         return track >= 0 || fail(error, kCannotHold);
     }
@@ -252,6 +253,10 @@ bool compress(const CompressJob& job, const Progress& progress, std::string* err
     spec.bitrate = job.bitrate > 0 ? job.bitrate : int(std::clamp(double(width) * height * fps * 0.1, 150000.0, 100e6));
     spec.keyInterval = std::max(1, int(std::lround(fps)));
     spec.codec = job.codec ? job.codec : fourcc("avc1");
+    const Frame look = decoder.frame(first);
+    if (!look) return fail(error, "a frame did not decode");
+    const bool keeping = look.color.known && !look.color.guessed && !look.color.full && look.color.matrix != 0;
+    if (keeping) spec.color = look.color;
     VideoOut video;
     if (!video.open(spec, in.track->rotation, *writer, error)) return false;
     video.usual = uint32_t(std::max<int64_t>(tick, 1));
@@ -294,7 +299,7 @@ bool compress(const CompressJob& job, const Progress& progress, std::string* err
         return true;
     };
 
-    Scaler scaler(width, height);
+    Scaler scaler(width, height, keeping ? &spec.color : nullptr);
     Ticker ticker{progress};
     const int64_t limit = fixed && ranged ? int64_t(std::ceil(span * fps - 1e-6)) : std::numeric_limits<int64_t>::max();
     const int64_t shownTick = shown == start ? in.tick(start) : decoder.pts(first);

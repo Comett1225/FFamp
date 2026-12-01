@@ -204,6 +204,15 @@ std::unique_ptr<VideoEncoder> VideoEncoder::open(const EncodeSpec& spec, std::st
         return encoder;
     }
     if (!e.spec.hevc && e.spec.codec != fourcc("avc1")) return fail("video codec not supported by this encoder");
+    auto software = [&]() -> std::unique_ptr<VideoEncoder> {
+        std::string problem;
+        e.soft = e.spec.hevc ? openX265(e.spec, &problem) : openX264(e.spec, &problem);
+        if (!e.soft) return fail(spec.software ? "no software encoder for this codec" : "the system video encoder is not available for this size or codec");
+        e.backend = e.soft->name();
+        e.config = e.soft->config();
+        return std::move(encoder);
+    };
+    if (spec.software) return software();
     CFMutableDictionaryRef source = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     number(source, kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
     number(source, kCVPixelBufferWidthKey, spec.width);
@@ -214,16 +223,32 @@ std::unique_ptr<VideoEncoder> VideoEncoder::open(const EncodeSpec& spec, std::st
     OSStatus status = VTCompressionSessionCreate(nullptr, spec.width, spec.height, e.spec.hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
         nullptr, source, nullptr, Impl::output, &e, &e.session);
     CFRelease(source);
-    if (status != noErr) return fail("the system video encoder is not available for this size or codec");
+    if (status != noErr) {
+        e.session = nullptr;
+        return software();
+    }
     VTSessionSetProperty(e.session, kVTCompressionPropertyKey_RealTime, kCFBooleanFalse);
     VTSessionSetProperty(e.session, kVTCompressionPropertyKey_ProfileLevel, e.spec.hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel);
     VTSessionSetProperty(e.session, kVTCompressionPropertyKey_AllowFrameReordering, spec.reorder ? kCFBooleanTrue : kCFBooleanFalse);
     property(e.session, kVTCompressionPropertyKey_AverageBitRate, spec.bitrate);
+    {
+        const int64_t bytes = int64_t(spec.bitrate) * 10 / 7 / 8, seconds = 1;
+        CFNumberRef limit[2] = {CFNumberCreate(nullptr, kCFNumberSInt64Type, &bytes), CFNumberCreate(nullptr, kCFNumberSInt64Type, &seconds)};
+        CFArrayRef limits = CFArrayCreate(nullptr, reinterpret_cast<const void**>(limit), 2, &kCFTypeArrayCallBacks);
+        VTSessionSetProperty(e.session, kVTCompressionPropertyKey_DataRateLimits, limits);
+        CFRelease(limits);
+        CFRelease(limit[0]);
+        CFRelease(limit[1]);
+    }
     property(e.session, kVTCompressionPropertyKey_MaxKeyFrameInterval, spec.keyInterval);
     property(e.session, kVTCompressionPropertyKey_ExpectedFrameRate, int32_t(spec.fps + 0.5));
-    VTSessionSetProperty(e.session, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2);
-    VTSessionSetProperty(e.session, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2);
-    VTSessionSetProperty(e.session, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2);
+    const Color& c = spec.color;
+    CFStringRef primaries = c.known ? CVColorPrimariesGetStringForIntegerCodePoint(c.primaries) : nullptr;
+    CFStringRef transfer = c.known ? CVTransferFunctionGetStringForIntegerCodePoint(c.transfer) : nullptr;
+    CFStringRef matrix = c.known ? CVYCbCrMatrixGetStringForIntegerCodePoint(c.matrix) : nullptr;
+    VTSessionSetProperty(e.session, kVTCompressionPropertyKey_ColorPrimaries, primaries ? primaries : kCVImageBufferColorPrimaries_ITU_R_709_2);
+    VTSessionSetProperty(e.session, kVTCompressionPropertyKey_TransferFunction, transfer ? transfer : kCVImageBufferTransferFunction_ITU_R_709_2);
+    VTSessionSetProperty(e.session, kVTCompressionPropertyKey_YCbCrMatrix, matrix ? matrix : kCVImageBufferYCbCrMatrix_ITU_R_709_2);
     VTCompressionSessionPrepareToEncodeFrames(e.session);
     return encoder;
 }

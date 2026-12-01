@@ -347,3 +347,21 @@ if have_ffmpeg; then
 else
     skip "join (FFmpeg makes the clips and judges)"
 fi
+if have_ffmpeg; then
+    $F -f lavfi -i testsrc2=s=320x240:r=25 -f lavfi -i sine=r=48000 -t 4 -c:v libx264 -g 25 -c:a dca -strict -2 -ac 2 $T/dts.mkv
+    tool trim $T/dts.mkv $T/dts_cut.mp4 --start 1 --end 3
+    check "trim DTS in Matroska into MP4: DTS kept (as FFmpeg stores it, mp4a 0xA9), 2 s" eval "[ \"\$($FFPROBE -v error -show_entries stream=codec_name:format=duration -of csv=p=0 $T/dts_cut.mp4 | tr '\n' ' ')\" = 'h264 dts 2.000000 ' ]"
+    $F -f lavfi -i testsrc2=s=176x144:r=15 -f lavfi -i sine=r=8000 -t 3 -c:v h263 -c:a aac -ac 1 $T/phone.3gp
+    tool strip-audio $T/phone.3gp $T/phone_silent.3gp
+    check "strip the sound of an H.263 3GP: every video packet kept, no sound" judged same_packets $T/phone_silent.3gp video $T/phone.3gp
+    $F -i $T/dts.mkv -an -c copy $T/dts_picture.mp4
+    $F -i $T/dts.mkv -vn -c copy $T/dts_sound.mp4
+    tool merge $T/dts_picture.mp4 $T/dts_sound.mp4 $T/dts_joined.mp4
+    check "merge an MP4 picture with DTS sound in MP4 (downloader)" judged merge $T/dts_picture.mp4 $T/dts_sound.mp4 $T/dts_joined.mp4
+    check "the copies with DTS and H.263 decode cleanly in FFmpeg" eval "clean $T/dts_cut.mp4 && clean $T/phone_silent.3gp && clean $T/dts_joined.mp4"
+fi
+if have_ffmpeg; then
+    $F -f lavfi -i testsrc=size=64x48:rate=10:duration=1 -vf "format=yuv420p10le,setparams=color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc" -c:v libx264 $T/hlg.mp4
+    tool compress $T/hlg.mp4 $T/hlg_small.mp4 --size 64x48 --fps 10 --bitrate 200000 --audio none
+    check "compress keeps the HLG and BT.2020 labels of the source, as the app's FFmpeg command copies them" eval "[ \"\$($FFPROBE -v error -select_streams v:0 -show_entries stream=color_space,color_transfer,color_primaries -of csv=p=0 $T/hlg_small.mp4)\" = 'bt2020nc,arib-std-b67,bt2020' ]"
+fi

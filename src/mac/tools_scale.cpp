@@ -8,6 +8,8 @@ namespace absent {
 struct Scaler::Impl {
     int width = 0;
     int height = 0;
+    bool keep = false;
+    Color target{true};
     VTPixelTransferSessionRef session = nullptr;
     CVPixelBufferPoolRef pool = nullptr;
 
@@ -77,9 +79,11 @@ void* fromRgb(const Frame& frame, CVPixelBufferPoolRef pool, VTPixelTransferSess
 
 }
 
-Scaler::Scaler(int width, int height) : impl(new Impl) {
+Scaler::Scaler(int width, int height, const Color* keep) : impl(new Impl) {
     impl->width = width;
     impl->height = height;
+    impl->keep = keep != nullptr;
+    if (keep) impl->target = *keep;
     CFMutableDictionaryRef wanted = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     number(wanted, kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
     number(wanted, kCVPixelBufferWidthKey, width);
@@ -90,9 +94,12 @@ Scaler::Scaler(int width, int height) : impl(new Impl) {
     CVPixelBufferPoolCreate(nullptr, nullptr, wanted, &impl->pool);
     CFRelease(wanted);
     if (VTPixelTransferSessionCreate(nullptr, &impl->session) == noErr) {
-        VTSessionSetProperty(impl->session, kVTPixelTransferPropertyKey_DestinationColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2);
-        VTSessionSetProperty(impl->session, kVTPixelTransferPropertyKey_DestinationTransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2);
-        VTSessionSetProperty(impl->session, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2);
+        CFStringRef primaries = keep ? CVColorPrimariesGetStringForIntegerCodePoint(keep->primaries) : nullptr;
+        CFStringRef transfer = keep ? CVTransferFunctionGetStringForIntegerCodePoint(keep->transfer) : nullptr;
+        CFStringRef matrix = keep ? CVYCbCrMatrixGetStringForIntegerCodePoint(keep->matrix) : nullptr;
+        VTSessionSetProperty(impl->session, kVTPixelTransferPropertyKey_DestinationColorPrimaries, primaries ? primaries : kCVImageBufferColorPrimaries_ITU_R_709_2);
+        VTSessionSetProperty(impl->session, kVTPixelTransferPropertyKey_DestinationTransferFunction, transfer ? transfer : kCVImageBufferTransferFunction_ITU_R_709_2);
+        VTSessionSetProperty(impl->session, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, matrix ? matrix : kCVImageBufferYCbCrMatrix_ITU_R_709_2);
         VTSessionSetProperty(impl->session, kVTPixelTransferPropertyKey_DownsamplingMode, kVTDownsamplingMode_Average);
     }
 }
@@ -106,6 +113,21 @@ void* Scaler::fit(const Frame& frame) {
     bool present = false;
     tagged(source, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, present);
     if (!present) tag(source, frame.color);
+    if (impl->keep && int(CVPixelBufferGetWidth(source)) == impl->width && int(CVPixelBufferGetHeight(source)) == impl->height &&
+        CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) {
+        CFRetain(source);
+        return source;
+    }
+    if (impl->keep) {
+        CVPixelBufferRef kept = nullptr;
+        if (CVPixelBufferPoolCreatePixelBuffer(nullptr, impl->pool, &kept) != kCVReturnSuccess) return nullptr;
+        tag(kept, impl->target);
+        if (VTPixelTransferSessionTransferImage(impl->session, source, kept) != noErr) {
+            CFRelease(kept);
+            return nullptr;
+        }
+        return kept;
+    }
     const bool matrix = tagged(source, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, present);
     bool primariesPresent = false, transferPresent = false;
     const bool primaries = tagged(source, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, primariesPresent);

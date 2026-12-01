@@ -300,3 +300,48 @@ tool trim $T/ff_hev1.mp4 $T/ff_hev1_cut.mp4 --start 0.5 --end 1.5
 $F -ss 0.500000 -i $T/ff_hev1.mp4 -t 1.000000 -map 0:v:0 -map "0:a:0?" -c copy -avoid_negative_ts make_zero -movflags +faststart $T/ff_hev1_ff.mp4
 check "trim of FFmpeg's default HEVC MP4 (hev1): our video packets are among those of the app's FFmpeg trim" judged subset $T/ff_hev1_cut.mp4 $T/ff_hev1_ff.mp4 video
 check "trim of FFmpeg's default HEVC MP4 (hev1) has no ffprobe or decode messages" clean_timed $T/ff_hev1_cut.mp4
+join_clip() {
+    $F -f lavfi -t $2 -i "color=c=gray:s=$4:r=$5,drawbox=c=white:t=fill:enable='lt(mod(t\,1)\,0.03)'" -f lavfi -t $3 -i "aevalsrc='if(lt(mod(t\,1)\,0.05)\,0.6*sin(2*PI*1000*t)\,0)':s=$6" \
+        -c:v libx264 -preset veryfast -g 30 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -c:a aac -b:a 128k "${@:7}" $1
+}
+ff_join() {
+    local out=$1 W=$2 H=$3 fps=$4 kbps=$5 graph="" inputs=() i=0 n
+    shift 5
+    n=$#
+    for f in "$@"; do
+        inputs+=(-i "$f")
+        graph+="[$i:v:0]scale=$W:$H:force_original_aspect_ratio=decrease,pad=$W:$H:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=$fps,format=yuv420p[v$i];"
+        if "$FFPROBE" -v error -select_streams a -show_entries stream=index -of csv=p=0 "$f" | grep -q .; then
+            graph+="[$i:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i];"
+        else
+            graph+="anullsrc=r=48000:cl=stereo,atrim=duration=$("$FFPROBE" -v error -show_entries format=duration -of csv=p=0 "$f")[a$i];"
+        fi
+        i=$((i + 1))
+    done
+    for ((j = 0; j < n; j++)); do graph+="[v$j][a$j]"; done
+    $F "${inputs[@]}" -filter_complex "${graph}concat=n=$n:v=1:a=1[v][a]" -map "[v]" -c:v $FF_H264 -b:v 1500000 -g $fps -pix_fmt yuv420p \
+        -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -map "[a]" -c:a $FF_AAC -b:a ${kbps}k -movflags +faststart $out
+}
+if have_ffmpeg; then
+    join_clip $T/join1.mp4 3.0 3.0 640x360 30 48000
+    join_clip $T/join2.mp4 2.2 2.6 480x360 25 44100
+    join_clip $T/join3.mp4 2.0 2.0 360x640 30 48000 -an
+    join_clip $T/join4_plain.mp4 2.5 2.5 640x360 30 48000
+    $F -display_rotation 90 -i $T/join4_plain.mp4 -c copy $T/join4.mp4
+    tool join $T/joined.mp4 $T/join1.mp4 $T/join2.mp4 $T/join3.mp4 $T/join4.mp4 --size 320x180 --fps 30 --bitrate 1500000 --audio-bitrate 128000
+    check "join reports progress lines" judged progress $T/last.log
+    ff_join $T/ff_joined.mp4 320 180 30 128 $T/join1.mp4 $T/join2.mp4 $T/join3.mp4 $T/join4.mp4
+    check "join of four clips (other sizes and rates, one without sound, one with longer sound, one turned): the frames, times and pictures of the app's FFmpeg join" judged against $T/joined.mp4 $T/ff_joined.mp4 35
+    check "join puts every flash and beep where the app's FFmpeg join puts them (2 ms)" judged same_sync $T/joined.mp4 $T/ff_joined.mp4 2
+    check "joined file opens in AVFoundation" opens $T/joined.mp4
+    join_clip $T/join5.mp4 2.5 2.5 640x360 30 48000
+    join_clip $T/join6.mp4 3.4 3.4 640x360 30 48000
+    tool join $T/copied.mp4 $T/join1.mp4 $T/join5.mp4 $T/join6.mp4 --copy
+    printf "file '%s'\n" "$PWD/$T/join1.mp4" "$PWD/$T/join5.mp4" "$PWD/$T/join6.mp4" > $T/join_list.txt
+    $F -f concat -safe 0 -i $T/join_list.txt -map 0:v:0 -map "0:a:0?" -c copy -movflags +faststart $T/ff_copied.mp4
+    check "join by copy: every video packet as in FFmpeg's concat copy" judged same_packets $T/copied.mp4 video $T/ff_copied.mp4
+    check "join by copy keeps each beep within half a sound packet of its flash away from the joins (FFmpeg's copy drifts by 30 to 70 ms)" judged in_step $T/copied.mp4 12 3.0,5.5
+    check "join of a missing clip is refused, nothing left behind" refused $T/join_none.mp4 tool join $T/join_none.mp4 $T/join1.mp4 $T/nothing.mp4 --size 320x180
+else
+    skip "join (FFmpeg makes the clips and judges)"
+fi

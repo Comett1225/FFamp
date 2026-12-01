@@ -408,6 +408,36 @@ def quiet_until(path, moment):
     return report(before < 0.01 and after > 0.05, "silence up to %.3f s (peak %.4f), sound after it (peak %.3f)" % (moment, before, after))
 
 
+def flashes_and_beeps(path):
+    video = tracks(path)["video"]
+    times = [(pts - video["start"]) / video["timescale"] for pts in shown(video)]
+    got, width, height = frames(path)
+    level = [luma(frame, width, height).mean() for frame in got]
+    flashes = [times[i] for i in range(len(level)) if level[i] > (level[i - 1] if i else 0) + 30]
+    loud = numpy.flatnonzero(numpy.abs(pcm(path)[:, 0]) > 0.2)
+    beeps = []
+    for at in loud:
+        if not beeps or at / 48000 - beeps[-1] > 0.1:
+            beeps.append(at / 48000)
+    return flashes, beeps
+
+
+def in_step(path, most_ms, joins=""):
+    flashes, beeps = flashes_and_beeps(path)
+    cuts = [float(v) for v in joins.split(",") if v]
+    flashes = [f for f in flashes if all(abs(f - c) > 0.1 for c in cuts)]
+    beeps = [b for b in beeps if all(abs(b - c) > 0.1 for c in cuts)]
+    worst = max(min(abs(b - f) for b in beeps) * 1000 for f in flashes) if flashes and beeps else 1e9
+    return report(len(flashes) >= 3 and len(beeps) == len(flashes) and worst <= float(most_ms), "%d flashes, %d beeps, worst %.0f ms apart" % (len(flashes), len(beeps), worst))
+
+
+def same_sync(ours, theirs, most_ms):
+    a, b = flashes_and_beeps(ours), flashes_and_beeps(theirs)
+    ok = report(len(a[0]) == len(b[0]) and all(abs(x - y) < 0.002 for x, y in zip(a[0], b[0])), "flashes at the same times: %d against %d" % (len(a[0]), len(b[0])))
+    worst = max([abs(x - y) * 1000 for x, y in zip(a[1], b[1])] or [1e9])
+    return ok & report(len(a[1]) == len(b[1]) and worst <= float(most_ms), "beeps at the same times: %d against %d, worst %.1f ms apart" % (len(a[1]), len(b[1]), worst))
+
+
 def progress(log):
     values = [float(line.split()[1]) for line in open(log).read().splitlines() if line.startswith("progress ")]
     ok = report(len(values) >= 3 and values == sorted(values), "%d progress lines, never going back" % len(values))

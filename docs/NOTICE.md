@@ -232,3 +232,5 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
 ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+- `src/tools_encode.cpp` (`joinClips`): the frame timing of `libavfilter/vf_fps.c`, `libavfilter/avf_concat.c` and the variable frame rate rule of `fftools/ffmpeg_filter.c`; Copyright 2007 Bobby Bingham, Copyright 2012 Robert Nagy, Copyright 2012 Anton Khirnov, Copyright 2018 Calvin Walton, Copyright (c) 2012 Nicolas George, the FFmpeg project (`ffmpeg_filter.c` names no holder); LGPL-2.1-or-later.
+- `src/tools_copy.cpp` (`ParameterSets`): `libavcodec/bsf/h264_mp4toannexb.c`; Copyright (c) 2007 Benoit Fouet; LGPL-2.1-or-later.

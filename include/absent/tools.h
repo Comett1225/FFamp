@@ -66,6 +66,19 @@ bool gifVideoSize(int width, int height, int& videoWidth, int& videoHeight);
 bool gifRead(const std::string& path, GifInfo& info, const std::function<bool(uint32_t index, const uint8_t* premultipliedBgra)>& frame, std::string* error = nullptr);
 bool gifToVideo(const std::string& input, const std::string& colour, const std::string& matte, GifInfo* info, const Progress& progress, std::string* error = nullptr);
 
+struct JoinJob {
+    std::vector<std::string> inputs;
+    std::string output;
+    bool copy = false;
+    int width = 0;
+    int height = 0;
+    int fps = 30;
+    int bitrate = 0;
+    int audioBitrate = 0;
+};
+
+bool joinClips(const JoinJob& job, const Progress& progress, std::string* error = nullptr);
+
 const char* mergeExtension(uint32_t videoCodec, uint32_t audioCodec);
 bool merge(const std::string& video, const std::string& audio, const std::string& output, const Progress& progress, std::string* error = nullptr);
 bool stripAudio(const std::string& input, const std::string& output, const Progress& progress, std::string* error = nullptr);

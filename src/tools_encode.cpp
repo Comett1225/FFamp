@@ -2,8 +2,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <limits>
+#include <map>
 #include <set>
+#include "frames.h"
 #include "portable.h"
 
 namespace absent {
@@ -66,6 +69,11 @@ struct VideoOut {
     }
     bool pushBGRA(const uint8_t* pixels, int64_t pts, int64_t duration) {
         if (!encoder->encodeBGRA(pixels, pts, duration)) return false;
+        drain();
+        return !failed;
+    }
+    bool pushI420(const uint8_t* pixels, int64_t pts, int64_t duration) {
+        if (!encoder->encodeI420(pixels, pts, duration)) return false;
         drain();
         return !failed;
     }
@@ -601,6 +609,283 @@ bool gifToVideo(const std::string& input, const std::string& colour, const std::
         return fail(error, "writing the matte file failed");
     }
     if (out) *out = info;
+    if (progress) progress(1.0);
+    return true;
+}
+
+namespace {
+
+const int kJoinRate = 48000;
+
+int64_t nearest(__int128 value, __int128 unit) {
+    return int64_t(value >= 0 ? (value * 2 + unit) / (unit * 2) : -((-value * 2 + unit) / (unit * 2)));
+}
+
+int64_t slotMicroseconds(int64_t slot, int fps) { return nearest(__int128(slot) * 1000000, fps); }
+
+struct JoinPlan {
+    int turn = 0;
+    int width = 0;
+    int height = 0;
+    int left = 0;
+    int top = 0;
+    int64_t firstSlot = 0;
+    std::vector<uint32_t> shown;
+    bool sound = false;
+    int64_t soundStart = 0;
+    int64_t soundLength = 0;
+    int64_t lengthUs = 0;
+    std::map<std::string, std::string> tags;
+};
+
+bool planJoin(const std::string& path, const JoinJob& job, int width, int height, bool heard, JoinPlan& plan, std::string* error) {
+    Clip clip;
+    if (!clip.open(path, error)) return false;
+    const Track& t = *clip.track;
+    VideoDecoder& decoder = *clip.decoder;
+    const uint32_t count = decoder.frames();
+    plan.tags = clip.reader->tags();
+    plan.turn = ((t.rotation % 360) + 360) % 360 / 90 * 90;
+    int sw = t.width, sh = t.height;
+    if (sw <= 0 || sh <= 0) {
+        const Frame first = decoder.frame(0);
+        if (!first) return fail(error, "a frame did not decode");
+        sw = first.width;
+        sh = first.height;
+    }
+    if (plan.turn == 90 || plan.turn == 270) std::swap(sw, sh);
+    plan.width = int(std::clamp<int64_t>(std::min<int64_t>(nearest(__int128(height) * sw, sh), width), 1, width));
+    plan.height = int(std::clamp<int64_t>(std::min<int64_t>(nearest(__int128(width) * sh, sw), height), 1, height));
+    plan.left = (width - plan.width) / 2 & ~1;
+    plan.top = (height - plan.height) / 2 & ~1;
+
+    auto slot = [&](int64_t tick) { return nearest(__int128(tick) * job.fps, t.timescale); };
+    auto tickOf = [&](uint32_t index) { return std::llround(clip.at(index) * t.timescale); };
+    const int64_t tail = t.order.empty() ? 0 : int64_t(t.samples[t.order.back()].duration);
+    plan.firstSlot = slot(tickOf(0));
+    const int64_t end = slot(tickOf(count - 1) + tail);
+    uint32_t index = 0;
+    for (int64_t s = plan.firstSlot; s < end; ++s) {
+        while (index + 1 < count && slot(tickOf(index + 1)) <= s) ++index;
+        plan.shown.push_back(index);
+    }
+    const int64_t n = int64_t(plan.shown.size());
+    int64_t videoEnd = 0;
+    if (n >= 2) videoEnd = nearest(__int128(slotMicroseconds(plan.firstSlot + n - 1, job.fps)) * n, n - 1);
+    else if (n == 1) videoEnd = slotMicroseconds(plan.firstSlot, job.fps);
+    plan.lengthUs = videoEnd;
+    if (!heard) return true;
+    if (clip.reader->first(Kind::Audio)) {
+        SoundPlan sound;
+        if (!soundPlan(*clip.reader, false, sound, error)) return false;
+        auto pcm = PcmReader::open(path, kJoinRate, 2, error);
+        if (!pcm) return false;
+        plan.sound = true;
+        plan.soundStart = std::llround(sound.start * kJoinRate);
+        plan.soundLength = pcm->length();
+    } else {
+        plan.soundLength = std::llround(fileSeconds(*clip.reader, clip.zero) * kJoinRate);
+    }
+    plan.lengthUs = std::max(videoEnd, nearest(__int128(plan.soundStart + plan.soundLength) * 1000000, kJoinRate));
+    return true;
+}
+
+struct JoinSound {
+    std::unique_ptr<AacEncoder> aac;
+    std::unique_ptr<PcmReader> pcm;
+    Writer* writer = nullptr;
+    int track = -1;
+    int64_t written = 0;
+    int64_t packets = 0;
+    int64_t start = 0;
+    int64_t length = 0;
+    int64_t regionEnd = 0;
+    bool failed = false;
+    std::vector<float> block;
+    std::vector<int16_t> shorts;
+
+    bool feed(int64_t target) {
+        target = std::min(target, regionEnd);
+        AudioSink sink = [this](const uint8_t* data, size_t size) {
+            if (!writer->write(track, data, size, packets * 1024, packets * 1024, 1024, true)) failed = true;
+            ++packets;
+        };
+        while (written < target && !failed) {
+            size_t frames = size_t(std::min<int64_t>(4096, target - written));
+            const int64_t at = written - start;
+            const bool quiet = !pcm || at < 0 || at >= length;
+            if (at < 0) frames = size_t(std::min<int64_t>(int64_t(frames), -at));
+            else if (!quiet) frames = size_t(std::min<int64_t>(int64_t(frames), length - at));
+            block.assign(frames * 2, 0.0f);
+            if (!quiet && !pcm->read(at, frames, block.data())) return false;
+            shorts.resize(block.size());
+            for (size_t i = 0; i < block.size(); ++i) shorts[i] = int16_t(std::clamp(std::lround(block[i] * 32768.0f), -32768l, 32767l));
+            if (!aac->encode(shorts.data(), frames, sink)) return false;
+            written += int64_t(frames);
+        }
+        return !failed;
+    }
+    bool finish() {
+        AudioSink sink = [this](const uint8_t* data, size_t size) {
+            if (!writer->write(track, data, size, packets * 1024, packets * 1024, 1024, true)) failed = true;
+            ++packets;
+        };
+        return aac->finish(sink) && !failed;
+    }
+};
+
+struct FrameRateSync {
+    int fps = 30;
+    int64_t next = 0;
+
+    static double exact(int64_t us, int fps) {
+        int bits = 0;
+        for (int value = fps; value > 1; value >>= 1) ++bits;
+        const int extra = std::clamp(29 - bits, 0, 16);
+        double t = double(nearest(__int128(us) * fps * (int64_t(1) << extra), 1000000)) / double(int64_t(1) << extra);
+        if (t != double(std::llrint(t))) t += (t > 0 ? 1.0 : -1.0) / (1 << 17);
+        return t;
+    }
+
+    bool place(int64_t us, int64_t& pts) {
+        const double duration = double(slotMicroseconds(1, fps)) * fps / 1e6;
+        double t = exact(us, fps);
+        const double late = t - double(next) + duration;
+        if (t < double(next) && late > 0) t = double(next);
+        if (late <= -0.6) return false;
+        if (late > 0.6) next = std::llrint(t);
+        pts = next++;
+        return true;
+    }
+};
+
+}
+
+bool joinClips(const JoinJob& job, const Progress& progress, std::string* error) {
+    if (job.inputs.empty()) return fail(error, "no clips to join");
+    for (const std::string& input : job.inputs) if (sameFile(input, job.output)) return fail(error, "the output would replace an input");
+    if (job.copy) return joinCopies(job, progress, error);
+    if (job.width < 2 || job.height < 2 || job.width > 16384 || job.height > 16384) return fail(error, "bad size");
+    if (job.fps < 1 || job.fps > 1000) return fail(error, "bad frame rate");
+    const int width = job.width & ~1, height = job.height & ~1;
+    const bool heard = job.audioBitrate > 0;
+    std::vector<JoinPlan> plans(job.inputs.size());
+    int64_t slots = 0;
+    for (size_t k = 0; k < plans.size(); ++k) {
+        if (!planJoin(job.inputs[k], job, width, height, heard, plans[k], error)) return false;
+        slots += int64_t(plans[k].shown.size());
+    }
+
+    auto writer = Writer::open(job.output, error);
+    if (!writer) return false;
+    writer->tags(plans[0].tags);
+    EncodeSpec spec;
+    spec.width = width;
+    spec.height = height;
+    spec.timescale = uint32_t(job.fps);
+    spec.fps = job.fps;
+    spec.bitrate = job.bitrate > 0 ? job.bitrate : int(std::clamp(double(width) * height * job.fps * 0.1, 150000.0, 100e6));
+    spec.keyInterval = job.fps;
+    spec.codec = fourcc("avc1");
+    VideoOut video;
+    if (!video.open(spec, 0, *writer, error)) return false;
+    JoinSound sound;
+    if (heard) {
+        sound.aac = AacEncoder::open(kJoinRate, 2, job.audioBitrate, error);
+        if (!sound.aac) return false;
+        TrackSpec voice;
+        voice.kind = Kind::Audio;
+        voice.codec = fourcc("mp4a");
+        voice.configType = fourcc("esds");
+        voice.config = sound.aac->config();
+        voice.timescale = kJoinRate;
+        voice.sampleRate = kJoinRate;
+        voice.channels = 2;
+        voice.skip = sound.aac->priming();
+        sound.writer = writer.get();
+        sound.track = writer->add(voice);
+        if (sound.track < 0) return fail(error, kCannotHold);
+    }
+
+    const size_t frameBytes = pixelBytes(PixelLayout::I420, width, height);
+    std::vector<uint8_t> canvas(frameBytes), scaled, upright, bgra;
+    FrameRateSync sync;
+    sync.fps = job.fps;
+    Ticker ticker{progress};
+    int64_t delta = 0, frames = 0;
+    for (size_t k = 0; k < plans.size() && !ticker.cancelled; ++k) {
+        const JoinPlan& plan = plans[k];
+        if (heard) {
+            sound.pcm.reset();
+            if (plan.sound) {
+                sound.pcm = PcmReader::open(job.inputs[k], kJoinRate, 2, error);
+                if (!sound.pcm) return false;
+            }
+            sound.start = nearest(__int128(delta) * kJoinRate, 1000000) + plan.soundStart;
+            sound.length = plan.soundLength;
+            sound.regionEnd = k + 1 < plans.size() ? std::max(sound.start + sound.length, nearest(__int128(delta + plan.lengthUs) * kJoinRate, 1000000)) : sound.start + sound.length;
+        }
+        if (!plan.shown.empty()) {
+            Clip clip;
+            if (!clip.open(job.inputs[k], error)) return false;
+            const size_t luma = size_t(width) * size_t(height), chroma = size_t(width / 2) * size_t(height / 2);
+            std::fill(canvas.begin(), canvas.begin() + ptrdiff_t(luma), uint8_t(16));
+            std::fill(canvas.begin() + ptrdiff_t(luma), canvas.end(), uint8_t(128));
+            const bool sideways = plan.turn == 90 || plan.turn == 270;
+            const int w = sideways ? plan.height : plan.width, h = sideways ? plan.width : plan.height;
+            const int keptWidth = plan.width & ~1, keptHeight = plan.height & ~1;
+            const size_t sourceLuma = size_t(plan.width) * size_t(plan.height), sourceChroma = size_t((plan.width + 1) / 2) * size_t((plan.height + 1) / 2);
+            uint32_t decoded = UINT32_MAX;
+            for (size_t j = 0; j < plan.shown.size(); ++j) {
+                const uint32_t index = plan.shown[j];
+                if (index != decoded) {
+                    const Frame frame = clip.decoder->frame(index);
+                    if (!frame) return fail(error, "a frame did not decode");
+                    const bool ok = withPixelBuffer(frame.native.get(), [&](const Picture& seen) {
+                        Picture p = seen;
+                        p.color = frame.color;
+                        p.color.full = seen.color.full;
+                        if (!p.color.full && (!p.color.known || p.color.matrix == 1 || p.color.matrix == 2)) return pictureToLayout(p, w, h, PixelLayout::I420, scaled);
+                        if (!pictureToLayout(p, w, h, PixelLayout::Bgra, bgra)) return false;
+                        scaled.resize(pixelBytes(PixelLayout::I420, w, h));
+                        bgraToI420(bgra.data(), size_t(w) * 4, w, h, scaled.data());
+                        return true;
+                    });
+                    if (!ok) return fail(error, "a frame did not decode");
+                    const std::vector<uint8_t>* source = &scaled;
+                    if (plan.turn) {
+                        turnPixels(scaled, w, h, PixelLayout::I420, plan.turn, upright);
+                        source = &upright;
+                    }
+                    for (int y = 0; y < keptHeight; ++y) memcpy(&canvas[size_t(plan.top + y) * size_t(width) + size_t(plan.left)], source->data() + size_t(y) * size_t(plan.width), size_t(keptWidth));
+                    for (int plane = 0; plane < 2; ++plane) {
+                        uint8_t* to = canvas.data() + luma + size_t(plane) * chroma;
+                        const uint8_t* from = source->data() + sourceLuma + size_t(plane) * sourceChroma;
+                        for (int y = 0; y < keptHeight / 2; ++y) memcpy(to + size_t(plan.top / 2 + y) * size_t(width / 2) + size_t(plan.left / 2), from + size_t(y) * size_t((plan.width + 1) / 2), size_t(keptWidth / 2));
+                    }
+                    decoded = index;
+                }
+                int64_t pts = 0;
+                if (sync.place(slotMicroseconds(plan.firstSlot + int64_t(j), job.fps) + delta, pts)) {
+                    if (!video.pushI420(canvas.data(), pts, 1)) return fail(error, video.problem());
+                    ++frames;
+                }
+                if (heard && !sound.feed(nearest(__int128(sync.next) * kJoinRate, job.fps))) return fail(error, "writing the sound failed");
+                if (!ticker(double(frames) / double(std::max<int64_t>(slots, 1)) * 0.99)) break;
+            }
+        }
+        if (heard && !ticker.cancelled && !sound.feed(sound.regionEnd)) return fail(error, "writing the sound failed");
+        delta += plan.lengthUs;
+    }
+    if (ticker.stopped(error)) return false;
+    if (!frames) return fail(error, "the clips have no frames");
+    writer->trim(video.track, 0, sync.next);
+    if (!video.finish()) return fail(error, "the encoder failed");
+    if (heard) {
+        if (!sound.finish()) return fail(error, "writing the sound failed");
+        writer->trim(sound.track, sound.aac->priming(), sound.written);
+    }
+    if (!writer->finish(error)) return false;
     if (progress) progress(1.0);
     return true;
 }

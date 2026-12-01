@@ -169,6 +169,20 @@ int merge(const Args& args) {
     return done(absent::merge(args.plain[0], args.plain[1], output, watcher(), &error), error);
 }
 
+int join(const Args& args) {
+    if (args.plain.size() < 3) return fail("join needs <out.mp4> <clip> <clip> ... [--copy] [--size WxH] [--fps N] [--bitrate bits] [--audio-bitrate bits (0 = no sound)]");
+    JoinJob job;
+    job.output = args.plain[0];
+    job.inputs.assign(args.plain.begin() + 1, args.plain.end());
+    job.copy = args.has("copy");
+    if (!job.copy && sscanf(args.get("size").c_str(), "%dx%d", &job.width, &job.height) != 2) return fail("join needs --size WxH unless --copy is given");
+    job.fps = int(args.number("fps", 30));
+    job.bitrate = int(args.number("bitrate", 0));
+    job.audioBitrate = int(args.number("audio-bitrate", 128000));
+    std::string error;
+    return done(joinClips(job, watcher(), &error), error);
+}
+
 int stripAudio(const Args& args) {
     if (args.plain.size() < 2) return fail("strip-audio needs <in> <out>");
     std::string error;
@@ -188,6 +202,7 @@ Register reverseCommand("reverse", reverse);
 Register gifInfoCommand("gif-info", gifInfo);
 Register gifVideoCommand("gif-video", gifVideo);
 Register mergeCommand("merge", merge);
+Register joinCommand("join", join);
 Register stripAudioCommand("strip-audio", stripAudio);
 Register rewrapCommand("rewrap", rewrap);
 

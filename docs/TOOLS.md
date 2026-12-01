@@ -33,6 +33,7 @@
 | `gif-video <in.gif> <colour.mp4> [<matte.mp4>]` | GIF frames into a colour video and, when something is transparent, a matte video |
 | `gif-info <in.gif> [--frames out.bgra]` | size, delays, transparency; optionally every drawn frame as premultiplied BGRA |
 | `merge <video file> <audio file> <out>` | first video track of one file + first sound track of the other, by stream copy |
+| `join <out.mp4> <clip> <clip> ... [--copy] [--size WxH] [--fps N] [--bitrate bits] [--audio-bitrate bits]` | clips one after another (the Merge tool), encoded again or by stream copy |
 | `strip-audio <in> <out>` | every video track, by stream copy |
 | `rewrap <in> <out>` | every video and sound track into another container, by stream copy |
 
@@ -148,6 +149,35 @@ See `docs/YTDLP.md` for the calls. All three copy packets unchanged, from any re
 - `rewrap`: turns a transport stream download (also one saved under an `.mp4` name: readers go by content) into MP4. The gap
   between picture and sound is kept; MP4 stores it in milliseconds.
 - Tested against FFmpeg's own merge and copy: the same packets.
+
+## Merge (`absent::joinClips`)
+
+The app's Merge tool: `JoinJob` holds the clips in order, the output, `copy`, and for encoding the size, frame rate, video bitrate and
+sound bitrate (0 = no sound) that the app's `planMerge` chose.
+
+**Encoding** does what the app's FFmpeg command does (`scale=W:H:force_original_aspect_ratio=decrease,pad=W:H:(ow-iw)/2:(oh-ih)/2,
+setsar=1,fps=N,format=yuv420p` per clip, sound `aresample=48000` to stereo or `anullsrc` for the length of a clip without sound, the
+`concat` filter, H.264 at the bitrate with a key frame every N frames, AAC at 48 kHz):
+
+- Each clip is turned upright, fitted inside W x H and centred on black, as FFmpeg rounds it (the left and top edges on even pixels).
+- Frames are picked per clip by the `fps` filter's rule (the latest picture whose time rounds to the slot), each clip starts where the
+  longer of its picture and its sound ended (the `concat` filter's segment end: the picture's mean frame length, the sound's samples),
+  shorter sound is filled with silence, and the frame times follow FFmpeg's variable rate output into MP4, so a picture that ends before
+  its sound is held rather than repeated. Tested against the app's FFmpeg command: the same frame count and frame times, every frame at
+  47 dB or better against FFmpeg's, every beep and flash at the same time.
+- Colour: the label is BT.709 limited and true. A source labelled as something else, or full range, is converted to it; a source
+  without labels is kept as it is. FFmpeg 9 converts unlabelled sources too, as BT.601: an unlabelled HD clip keeps its colours here.
+- The sound track is cut to its exact length by the edit list (FFmpeg's file leaves the encoder's padding at the end).
+
+**Copy** (`copy = true`, the clips share codecs) does what the concat demuxer with `-c copy` does: every packet of the first video and
+first sound track, each clip after the length of the one before (the longer of its tracks). H.264 key pictures get the clip's own
+SPS and PPS in front of them, as FFmpeg's automatic `h264_mp4toannexb` does, so clips whose parameter sets differ still decode; the
+video packets are byte-identical to FFmpeg's. Sound differs on purpose: the sound packets of a later clip start at the whole packet
+closest to the clip's start (its priming packets are left out where they would overlap the clip before), so picture and sound stay
+within half a sound packet of each other at every clip. FFmpeg's copy squeezes those priming packets in and drifts by about one packet
+per join (30 then 70 ms in the test).
+
+Progress is the share of output frames (encoding) or packets (copy); cancelling leaves no file.
 
 ## Changes to shared code
 

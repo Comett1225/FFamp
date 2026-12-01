@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <map>
 #include "portable.h"
 
 namespace absent {
@@ -353,6 +354,238 @@ bool extractAudio(const std::string& input, const std::string& output, SoundChoi
         if (!pcm->read(at, frames, block.data()) || !writer->write(block.data(), frames)) return fail(error, "encoding the sound failed");
         at += int64_t(frames);
         if (!ticker(double(at) / double(length) * 0.99)) break;
+    }
+    if (ticker.stopped(error)) return false;
+    if (!writer->finish(error)) return false;
+    if (progress) progress(1.0);
+    return true;
+}
+
+double fileSeconds(const Reader& reader, double zero) {
+    double end = 0;
+    for (const Track& t : reader.tracks()) {
+        if (t.kind == Kind::Other || t.samples.empty() || !t.timescale) continue;
+        int64_t last = std::numeric_limits<int64_t>::min();
+        for (const Sample& s : t.samples) last = std::max(last, endOf(s));
+        if (t.mediaEnd > t.mediaStart) last = std::min(last, t.mediaEnd);
+        end = std::max(end, clockOf(t, last) - zero);
+    }
+    if (reader.statedSeconds() > 0) end = reader.statedSeconds();
+    return end;
+}
+
+namespace {
+
+int64_t usualStep(const Track& track, const TrackSpec& spec) {
+    std::map<uint32_t, size_t> counts;
+    for (const Sample& sample : track.samples) ++counts[sample.duration];
+    const auto most = std::max_element(counts.begin(), counts.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    return most == counts.end() ? 0 : std::llround(double(most->first) * spec.timescale / track.timescale);
+}
+
+struct ParameterSets {
+    int lengthSize = 4;
+    std::vector<std::vector<uint8_t>> sps, pps;
+    bool newPicture = true, spsSeen = false, ppsSeen = false;
+
+    bool read(const std::vector<uint8_t>& c) {
+        if (c.size() < 7 || c[0] != 1) return false;
+        lengthSize = (c[4] & 3) + 1;
+        size_t at = 6;
+        int count = c[5] & 31;
+        for (int list = 0; list < 2; ++list) {
+            if (list == 1) {
+                if (at >= c.size()) return false;
+                count = c[at++];
+            }
+            for (int i = 0; i < count; ++i) {
+                if (at + 2 > c.size()) return false;
+                const size_t size = (size_t(c[at]) << 8) | c[at + 1];
+                at += 2;
+                if (size > c.size() - at) return false;
+                (list ? pps : sps).emplace_back(c.begin() + ptrdiff_t(at), c.begin() + ptrdiff_t(at + size));
+                at += size;
+            }
+        }
+        return true;
+    }
+
+    template <class Visit> bool units(const uint8_t* data, size_t size, Visit&& visit) const {
+        for (size_t at = 0; at < size;) {
+            if (size - at < size_t(lengthSize)) return false;
+            size_t length = 0;
+            for (int i = 0; i < lengthSize; ++i) length = (length << 8) | data[at++];
+            if (length > size - at) return false;
+            if (length) visit(data + at, length);
+            at += length;
+        }
+        return true;
+    }
+
+    bool rewrite(const uint8_t* data, size_t size, std::vector<uint8_t>& out) {
+        bool firstSps = true, firstPps = true;
+        if (!units(data, size, [&](const uint8_t* unit, size_t length) {
+                const int type = unit[0] & 31;
+                if (type != 7 && type != 8) return;
+                auto& list = type == 7 ? sps : pps;
+                bool& first = type == 7 ? firstSps : firstPps;
+                if (first) list.clear();
+                first = false;
+                list.emplace_back(unit, unit + length);
+            })) return false;
+        out.clear();
+        auto put = [&](const uint8_t* unit, size_t length) {
+            const uint32_t n = uint32_t(length);
+            const uint8_t head[4] = {uint8_t(n >> 24), uint8_t(n >> 16), uint8_t(n >> 8), uint8_t(n)};
+            out.insert(out.end(), head, head + 4);
+            out.insert(out.end(), unit, unit + length);
+        };
+        auto putAll = [&](const std::vector<std::vector<uint8_t>>& list) {
+            for (const auto& unit : list) put(unit.data(), unit.size());
+        };
+        return units(data, size, [&](const uint8_t* unit, size_t length) {
+            const int type = unit[0] & 31;
+            if (type == 7) {
+                spsSeen = newPicture = true;
+            } else if (type == 8) {
+                ppsSeen = newPicture = true;
+                if (!spsSeen && !sps.empty()) {
+                    putAll(sps);
+                    spsSeen = true;
+                }
+            }
+            if (!newPicture && type == 5 && length > 1 && (unit[1] & 0x80)) newPicture = true;
+            if (type == 6 && length > 1 && unit[1] == 0 && !spsSeen && !ppsSeen) {
+                if (!sps.empty()) {
+                    putAll(sps);
+                    spsSeen = true;
+                }
+                if (!pps.empty()) {
+                    putAll(pps);
+                    ppsSeen = true;
+                }
+            }
+            if (newPicture && type == 5 && !spsSeen && !ppsSeen) {
+                putAll(sps);
+                putAll(pps);
+                newPicture = false;
+            } else if (newPicture && type == 5 && spsSeen && !ppsSeen) {
+                putAll(pps);
+            }
+            put(unit, length);
+            if (type == 1) {
+                newPicture = true;
+                spsSeen = ppsSeen = false;
+            }
+        });
+    }
+};
+
+bool sameStream(const Track& a, const Track& b) { return a.codec == b.codec && a.sampleRate == b.sampleRate && a.channels == b.channels; }
+
+}
+
+bool joinCopies(const JoinJob& job, const Progress& progress, std::string* error) {
+    std::vector<Source> sources(job.inputs.size());
+    std::vector<const Track*> pictures, sounds;
+    std::vector<double> lengths;
+    for (size_t k = 0; k < sources.size(); ++k) {
+        if (!openSource(job.inputs[k], sources[k], error)) return false;
+        const Track* picture = sources[k].reader->first(Kind::Video);
+        const Track* sound = sources[k].reader->first(Kind::Audio);
+        if (!picture) return fail(error, "a clip has no video");
+        if (k && !sameStream(*picture, *pictures[0])) return fail(error, "the clips use different codecs, so they are joined by encoding them again");
+        if (k && sound && sounds[0] && !sameStream(*sound, *sounds[0])) return fail(error, "the clips use different codecs, so they are joined by encoding them again");
+        pictures.push_back(picture);
+        sounds.push_back(k && !sounds[0] ? nullptr : sound);
+        lengths.push_back(fileSeconds(*sources[k].reader, sources[k].zero));
+    }
+    std::vector<Piece> heads(sounds[0] ? 2 : 1);
+    if (!planPiece(*sources[0].reader, *pictures[0], sources[0].zero, 0, kForever, true, heads[0])) return fail(error, "a clip has no video");
+    if (sounds[0] && !planPiece(*sources[0].reader, *sounds[0], sources[0].zero, 0, kForever, true, heads[1])) heads.pop_back();
+    auto writer = Writer::open(job.output, error);
+    if (!writer) return false;
+    writer->tags(sources[0].reader->tags());
+    for (Piece& head : heads) head.spec.length = 0;
+    const bool annexed = heads[0].spec.codec == fourcc("avc1") && heads[0].spec.configType == fourcc("avcC") && heads[0].spec.config.size() > 4;
+    if (annexed) heads[0].spec.config[4] |= 3;
+    settle(heads, 0, matroskaPath(job.output), *writer);
+    for (const Piece& head : heads) if (head.out < 0) return fail(error, kCannotHold);
+    const double least = std::min(heads[0].start, heads.size() > 1 ? heads[1].start : kForever);
+
+    size_t total = 0, done = 0;
+    for (size_t k = 0; k < sources.size(); ++k) total += pictures[k]->samples.size() + (sounds[k] ? sounds[k]->samples.size() : 0);
+    Ticker ticker{progress};
+    std::vector<uint8_t> buffer, rewritten;
+    int64_t lastDts[2] = {std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::min()};
+    int64_t soundEnd = std::numeric_limits<int64_t>::min();
+    const int64_t usualSound = heads.size() > 1 ? usualStep(*sounds[0], heads[1].spec) : 0;
+    double offset = 0;
+    for (size_t k = 0; k < sources.size() && !ticker.cancelled; ++k) {
+        struct Lane {
+            const Track* track;
+            const Piece* head;
+            int slot;
+            uint32_t next = 0;
+            std::vector<uint32_t> decodeOrder;
+            int64_t extra = 0;
+            ParameterSets sets;
+            bool annexed = false;
+        };
+        std::vector<Lane> lanes;
+        for (size_t h = 0; h < heads.size(); ++h) {
+            const Track* track = h == 0 ? pictures[k] : sounds[k];
+            if (!track) continue;
+            Lane lane{track, &heads[h], int(h), 0, {}, 0, {}, false};
+            lane.annexed = h == 0 && annexed && lane.sets.read(track->config);
+            for (uint32_t i = 0; i < track->samples.size(); ++i) lane.decodeOrder.push_back(i);
+            lanes.push_back(std::move(lane));
+        }
+        const double zero = sources[k].zero;
+        auto place = [&](const Lane& lane, int64_t tick) {
+            const Track& t = *lane.track;
+            const TrackSpec& spec = lane.head->spec;
+            if (k == 0) return tick - lane.head->base;
+            if (t.timescale == spec.timescale) return tick + std::llround((offset - zero - least) * spec.timescale) + t.delay - t.mediaStart - spec.delay + spec.skip;
+            return std::llround((offset + clockOf(t, tick) - zero - least) * spec.timescale) - spec.delay + spec.skip;
+        };
+        for (Lane& lane : lanes) {
+            if (lane.slot != 1 || k == 0) continue;
+            const int64_t frame = usualStep(*lane.track, lane.head->spec);
+            while (lane.next < lane.decodeOrder.size() && place(lane, lane.track->samples[lane.decodeOrder[lane.next]].dts) < soundEnd - frame / 2) ++lane.next;
+            if (lane.next < lane.decodeOrder.size()) lane.extra = std::max<int64_t>(0, soundEnd - place(lane, lane.track->samples[lane.decodeOrder[lane.next]].dts));
+        }
+        for (;;) {
+            Lane* best = nullptr;
+            double bestTime = kForever;
+            for (Lane& lane : lanes) {
+                if (lane.next >= lane.decodeOrder.size()) continue;
+                const double time = clockOf(*lane.track, lane.track->samples[lane.decodeOrder[lane.next]].dts);
+                if (!best || time < bestTime) {
+                    best = &lane;
+                    bestTime = time;
+                }
+            }
+            if (!best) break;
+            const uint32_t index = best->decodeOrder[best->next++];
+            const Sample& s = best->track->samples[index];
+            int64_t pts = place(*best, s.pts) + best->extra, dts = place(*best, s.dts) + best->extra;
+            const int64_t duration = std::llround(double(s.duration) * best->head->spec.timescale / best->track->timescale);
+            if (dts <= lastDts[best->slot]) {
+                const int64_t moved = lastDts[best->slot] + 1 - dts;
+                dts += moved;
+                pts = std::max(pts, dts);
+            }
+            buffer.resize(s.size);
+            if (!sources[k].reader->read(*best->track, index, buffer.data())) return fail(error, "copying a packet failed");
+            const std::vector<uint8_t>* packet = &buffer;
+            if (best->annexed && best->sets.rewrite(buffer.data(), buffer.size(), rewritten)) packet = &rewritten;
+            if (!writer->write(heads[size_t(best->slot)].out, packet->data(), packet->size(), pts, dts, uint32_t(std::max<int64_t>(duration, 0)), s.sync)) return fail(error, "copying a packet failed");
+            lastDts[best->slot] = dts;
+            if (best->slot == 1) soundEnd = std::max(soundEnd, dts + std::max(duration, usualSound));
+            if ((++done & 31) == 0 && !ticker(double(done) / double(total) * 0.99)) break;
+        }
+        offset += lengths[k];
     }
     if (ticker.stopped(error)) return false;
     if (!writer->finish(error)) return false;

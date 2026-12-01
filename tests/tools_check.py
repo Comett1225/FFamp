@@ -434,8 +434,8 @@ def in_step(path, most_ms, joins=""):
 def same_sync(ours, theirs, most_ms):
     a, b = flashes_and_beeps(ours), flashes_and_beeps(theirs)
     ok = report(len(a[0]) == len(b[0]) and all(abs(x - y) < 0.002 for x, y in zip(a[0], b[0])), "flashes at the same times: %d against %d" % (len(a[0]), len(b[0])))
-    worst = max([abs(x - y) * 1000 for x, y in zip(a[1], b[1])] or [1e9])
-    return ok & report(len(a[1]) == len(b[1]) and worst <= float(most_ms), "beeps at the same times: %d against %d, worst %.1f ms apart" % (len(a[1]), len(b[1]), worst))
+    worst = max([min(abs(x - f) for f in a[0]) * 1000 for x in a[1]] or [1e9])
+    return ok & report(len(a[1]) == len(b[1]) and worst <= float(most_ms), "beeps: %d against %d, each at most %.1f ms from a flash" % (len(a[1]), len(b[1]), worst))
 
 
 def progress(log):

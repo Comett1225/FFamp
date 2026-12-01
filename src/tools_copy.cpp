@@ -542,7 +542,7 @@ bool joinCopies(const JoinJob& job, const Progress& progress, std::string* error
             lanes.push_back(std::move(lane));
         }
         const double zero = sources[k].zero;
-        auto place = [&](const Lane& lane, int64_t tick) {
+        auto place = [&](const Lane& lane, int64_t tick) -> int64_t {
             const Track& t = *lane.track;
             const TrackSpec& spec = lane.head->spec;
             if (k == 0) return tick - lane.head->base;

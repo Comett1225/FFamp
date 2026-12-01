@@ -1075,6 +1075,7 @@ Frame VideoDecoder::frame(uint32_t index) {
         frame.color.transfer = codePoint(buffer, kCVImageBufferTransferFunctionKey, CVTransferFunctionGetIntegerCodePointForString);
         frame.color.matrix = codePoint(buffer, kCVImageBufferYCbCrMatrixKey, CVYCbCrMatrixGetIntegerCodePointForString);
         frame.color.known = frame.color.matrix != 2 || frame.color.transfer != 2;
+        frame.color.guessed = frame.color.known;
     }
     return frame;
 }

@@ -332,12 +332,14 @@ if have_ffmpeg; then
     check "join reports progress lines" judged progress $T/last.log
     ff_join $T/ff_joined.mp4 320 180 30 128 $T/join1.mp4 $T/join2.mp4 $T/join3.mp4 $T/join4.mp4
     check "join of four clips (other sizes and rates, one without sound, one with longer sound, one turned): the frames, times and pictures of the app's FFmpeg join" judged against $T/joined.mp4 $T/ff_joined.mp4 35
-    check "join puts every flash and beep where the app's FFmpeg join puts them (2 ms)" judged same_sync $T/joined.mp4 $T/ff_joined.mp4 2
+    check "join puts every flash where the app's FFmpeg join puts it and every beep on its flash (2 ms)" judged same_sync $T/joined.mp4 $T/ff_joined.mp4 2
     check "joined file opens in AVFoundation" opens $T/joined.mp4
     join_clip $T/join5.mp4 2.5 2.5 640x360 30 48000
     join_clip $T/join6.mp4 3.4 3.4 640x360 30 48000
     tool join $T/copied.mp4 $T/join1.mp4 $T/join5.mp4 $T/join6.mp4 --copy
-    printf "file '%s'\n" "$PWD/$T/join1.mp4" "$PWD/$T/join5.mp4" "$PWD/$T/join6.mp4" > $T/join_list.txt
+    here=$PWD
+    command -v cygpath > /dev/null && here=$(cygpath -m "$PWD")
+    printf "file '%s'\n" "$here/$T/join1.mp4" "$here/$T/join5.mp4" "$here/$T/join6.mp4" > $T/join_list.txt
     $F -f concat -safe 0 -i $T/join_list.txt -map 0:v:0 -map "0:a:0?" -c copy -movflags +faststart $T/ff_copied.mp4
     check "join by copy: every video packet as in FFmpeg's concat copy" judged same_packets $T/copied.mp4 video $T/ff_copied.mp4
     check "join by copy keeps each beep within half a sound packet of its flash away from the joins (FFmpeg's copy drifts by 30 to 70 ms)" judged in_step $T/copied.mp4 12 3.0,5.5

@@ -23,7 +23,7 @@ void* Scaler::fit(const Frame& frame) {
     p.color = frame.color;
     p.color.full = source->picture.color.full;
     std::vector<uint8_t> planar;
-    if (p.color.known && (p.color.full || (p.color.matrix != 1 && p.color.matrix != 2))) {
+    if (p.color.full || (p.color.known && !p.color.guessed && p.color.matrix != 1 && p.color.matrix != 2)) {
         std::vector<uint8_t> bgra;
         if (!pictureToLayout(p, impl->width, impl->height, PixelLayout::Bgra, bgra)) return nullptr;
         planar.resize(pixelBytes(PixelLayout::I420, impl->width, impl->height));

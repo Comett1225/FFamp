@@ -675,6 +675,7 @@ Frame VideoDecoder::frame(uint32_t index) {
     if (!frame.color.known) {
         const bool high = frame.height >= 720;
         frame.color.known = true;
+        frame.color.guessed = true;
         frame.color.primaries = high ? 1 : 6;
         frame.color.transfer = 1;
         frame.color.matrix = high ? 1 : 6;

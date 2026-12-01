@@ -32,6 +32,7 @@ struct Color {
     int transfer = 1;
     int matrix = 1;
     bool full = false;
+    bool guessed = false;
 };
 
 struct Track {

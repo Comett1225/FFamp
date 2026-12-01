@@ -21,6 +21,7 @@ struct CompressJob {
     int bitrate = 0;
     SoundChoice sound = SoundChoice::Copy;
     int audioBitrate = 128000;
+    bool software = false;
 };
 
 bool compress(const CompressJob& job, const Progress& progress, std::string* error = nullptr);

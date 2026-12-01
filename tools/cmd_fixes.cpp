@@ -413,7 +413,7 @@ bool encoderNames() {
 #if defined(__APPLE__)
     const std::vector<std::string> wanted = {"h264_videotoolbox", "hevc_videotoolbox", "aac_at"};
 #elif defined(_WIN32)
-    const std::vector<std::string> wanted = {"h264_mf", "hevc_mf", "aac_mf", "aac"};
+    const std::vector<std::string> wanted = {"h264_mf", "hevc_mf", "aac_mf", "aac", "libx264"};
 #else
     const std::vector<std::string> wanted = {"libx264", "libx265", "aac"};
 #endif

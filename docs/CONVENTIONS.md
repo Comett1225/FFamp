@@ -685,8 +685,8 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   every HEVC and MPEG-2 stream and then hangs (GPU), waits forever in its drain or gives no pictures (software) on HEVC 4:2:2, 4:4:4,
   monochrome, 12-bit and larger pictures and on MPEG-2 4:2:2, so those go to libde265 and libmpeg2 from the start.
 - `encoders()` names the encoders `VideoEncoder` and `AacEncoder` really use, under FFmpeg's names for the same job: `h264_mf`,
-  `hevc_mf` and `aac_mf` on Windows (x264, x265 and vo-aacenc behind them where Media Foundation cannot), `libx264` and `libx265` on
-  Linux, and `aac` for vo-aacenc on both.
+  `hevc_mf` and `aac_mf` on Windows (x264, x265 and vo-aacenc behind them where Media Foundation cannot) and `libx264` there too
+  (`software`, for the app's H.264 exports, which keep to the asked rate), `libx264` and `libx265` on Linux, and `aac` for vo-aacenc on both.
 - Media Foundation on the GPU: each picture's texture is copied into one of three staging textures of FFamp's own and mapped two
   pictures later, so the copy never waits for the GPU (pictures leave the decoder up to two samples later; the drain hands out the
   rest, a reset drops them). One D3D11 device and DXGI device manager serve every Media Foundation decoder of a process (made again

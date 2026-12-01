@@ -47,7 +47,7 @@ bool hasExtension(const std::string& path) {
 
 int compress(const Args& args) {
     if (args.plain.size() < 2) {
-        return fail("compress needs <in> <out> [--start s --end s] [--size WxH | --fit WxH] [--fps N, N.NN or N/D] [--codec h264|hevc|av1|vp9|apv] [--bitrate bits] [--audio copy|aac|none] [--audio-bitrate bits]");
+        return fail("compress needs <in> <out> [--start s --end s] [--size WxH | --fit WxH] [--fps N, N.NN or N/D] [--codec h264|hevc|av1|vp9|apv] [--bitrate bits] [--audio copy|aac|none] [--audio-bitrate bits] [--software]");
     }
     CompressJob job;
     job.input = args.plain[0];
@@ -70,6 +70,7 @@ int compress(const Args& args) {
     if (audio != "copy" && audio != "aac" && audio != "none") return fail("--audio is copy, aac or none");
     job.sound = audio == "copy" ? SoundChoice::Copy : audio == "aac" ? SoundChoice::Aac : SoundChoice::None;
     job.audioBitrate = int(args.number("audio-bitrate", 128000));
+    job.software = args.has("software");
     std::string error;
     return done(absent::compress(job, watcher(), &error), error);
 }

@@ -53,6 +53,12 @@ tool compress $FX/clip.mp4 $T/small.mp4 --start 0.5 --end 2.5 --size 160x90 --fp
 check "compress 0.5 to 2.5 s, 160x90, 15 fps, 200 kbit/s, AAC: size, frames, bitrate, sound, right pictures" judged compress $FX/clip.mp4 $T/small.mp4 160 90 15 0.5 2.5 200000 aac
 check "compress reports progress lines" judged progress $T/last.log
 check "compressed file opens in AVFoundation" opens $T/small.mp4
+if have_ffmpeg && $F -f lavfi -i "testsrc2=s=640x360:r=30:d=6,noise=alls=40:allf=t" -c:v libx264 -crf 14 -preset ultrafast -pix_fmt yuv420p $T/busy.mp4 2> /dev/null; then
+    tool compress $T/busy.mp4 $T/soft.mp4 --size 640x360 --fps 30 --bitrate 1000000 --audio none --software
+    check "compress --software keeps very busy pictures within 15 % of 1 Mbit/s (x264, capped like export)" eval "r=\$($FFPROBE -v error -select_streams v -show_entries stream=bit_rate -of csv=p=0 $T/soft.mp4 | tr -d '\r'); [ \$r -ge 600000 ] && [ \$r -le 1150000 ]"
+else
+    skip "compress --software rate on busy pictures (needs FFmpeg with libx264 to make them)"
+fi
 tool compress $FX/clip.mp4 $T/double.mp4 --size 320x180 --fps 60 --bitrate 400000
 check "compress to 60 fps repeats frames, sound copied" judged compress $FX/clip.mp4 $T/double.mp4 320 180 60 0 0 400000 copy
 tool compress $FX/clip.mp4 $T/hevc.mp4 --size 160x90 --fps 30 --bitrate 150000 --codec hevc --audio none

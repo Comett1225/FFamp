@@ -253,6 +253,7 @@ bool compress(const CompressJob& job, const Progress& progress, std::string* err
     spec.bitrate = job.bitrate > 0 ? job.bitrate : int(std::clamp(double(width) * height * fps * 0.1, 150000.0, 100e6));
     spec.keyInterval = std::max(1, int(std::lround(fps)));
     spec.codec = job.codec ? job.codec : fourcc("avc1");
+    spec.software = job.software;
     const Frame look = decoder.frame(first);
     if (!look) return fail(error, "a frame did not decode");
     const bool keeping = look.color.known && !look.color.guessed && !look.color.full && look.color.matrix != 0;

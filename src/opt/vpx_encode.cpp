@@ -78,9 +78,12 @@ std::unique_ptr<SoftEncoder> openVpxEncoder(const EncodeSpec& spec, std::string*
     settings.g_timebase.num = 1;
     settings.g_timebase.den = int(spec.timescale);
     settings.g_threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
-    settings.g_lag_in_frames = realtime ? 0 : 25;
-    settings.rc_end_usage = VPX_VBR;
+    settings.g_lag_in_frames = 25;
+    settings.rc_end_usage = VPX_CBR;
     settings.rc_target_bitrate = unsigned(std::max(spec.bitrate / 1000, 1));
+    settings.rc_buf_sz = 1000;
+    settings.rc_buf_initial_sz = settings.rc_buf_sz * 3 / 4;
+    settings.rc_buf_optimal_sz = settings.rc_buf_sz * 5 / 6;
     settings.kf_min_dist = 0;
     settings.kf_max_dist = unsigned(std::max(spec.keyInterval, 1));
     std::unique_ptr<VpxEncoder> encoder(new VpxEncoder);

@@ -72,5 +72,11 @@ if have_ffmpeg; then
         $A encode $O/soft_$c.mp4 --video $O/busy.yuv --size 640x360 --fps 30 --codec $c --bitrate 1500000 --software > /dev/null 2>&1
         check "$c through the software encoder (x264 or x265) when asked: 90 frames that decode cleanly" eval "[ \"\$($FFPROBE -v error -count_frames -select_streams v -show_entries stream=codec_name,nb_read_frames -of csv=p=0 $O/soft_$c.mp4 | tr -d '\r')\" = '$c,90' ] && clean $O/soft_$c.mp4"
     done
+    $A encode $O/rate_vp9.webm --video $O/busy.yuv --size 640x360 --fps 30 --codec vp9 --bitrate 500000 > /dev/null 2>&1
+    if $F -f rawvideo -pix_fmt yuv420p -s 640x360 -r 30 -i $O/busy.yuv -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -row-mt 1 -b:v 500000 -minrate 500000 -maxrate 500000 -bufsize 500000 -g 30 $O/rate_vp9_ffmpeg.webm 2> /dev/null; then
+        check "vp9 at 500 kbit/s on busy pictures is within 10 % of the size of FFmpeg's constant-rate VP9 (the app's FFmpeg command)" eval "a=\$(stat -f %z $O/rate_vp9.webm); b=\$(stat -f %z $O/rate_vp9_ffmpeg.webm); [ \$((a * 10)) -ge \$((b * 9)) ] && [ \$((a * 10)) -le \$((b * 11)) ]"
+    else
+        skip "vp9 rate against FFmpeg (this FFmpeg has no libvpx-vp9)"
+    fi
     rm -f $O/busy.yuv
 fi

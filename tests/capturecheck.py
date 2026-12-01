@@ -311,8 +311,39 @@ def paced(least, most, *arguments):
     return float(least) <= spent <= float(most)
 
 
+def stall(path, port, keep, life):
+    import http.server
+    import socketserver
+    import threading
+    threading.Timer(float(life), os._exit, [0]).start()
+    data = open(path, "rb").read()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def head(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+
+        def do_HEAD(self):
+            self.head()
+
+        def do_GET(self):
+            self.head()
+            self.wfile.write(data[:int(keep)])
+            self.wfile.flush()
+            time.sleep(300)
+
+        def log_message(self, *arguments):
+            pass
+
+    socketserver.ThreadingTCPServer.daemon_threads = True
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    socketserver.ThreadingTCPServer(("127.0.0.1", int(port)), Handler).serve_forever()
+
+
 def main():
-    actions = {"psnr": psnr, "same": same, "swapped": swapped, "tone": tone, "voiced": voiced, "speech-tone": speech_tone, "speech-voice": speech_voice, "pattern": pattern, "recolour": recolour,
+    actions = {"stall": stall, "psnr": psnr, "same": same, "swapped": swapped, "tone": tone, "voiced": voiced, "speech-tone": speech_tone, "speech-voice": speech_voice, "pattern": pattern, "recolour": recolour,
                "luma": luma, "randomly": randomly, "steady": steady, "turned": turned, "sound-like": sound_like, "sync": sync, "fuzz": fuzz, "wav": wav, "paced": paced}
     sys.exit(0 if actions[sys.argv[1]](*sys.argv[2:]) else 1)
 

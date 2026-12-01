@@ -36,6 +36,7 @@ struct SoundCalls {
     long (*alsaRead)(void*, void*, unsigned long) = nullptr;
     int (*alsaRecover)(void*, int, int) = nullptr;
     int (*alsaWait)(void*, int) = nullptr;
+    int (*alsaStart)(void*) = nullptr;
     int (*alsaClose)(void*) = nullptr;
     bool pulse = false;
     bool alsa = false;
@@ -58,7 +59,8 @@ const SoundCalls& soundCalls() {
             c.alsaRecover = reinterpret_cast<decltype(c.alsaRecover)>(dlsym(library, "snd_pcm_recover"));
             c.alsaClose = reinterpret_cast<decltype(c.alsaClose)>(dlsym(library, "snd_pcm_close"));
             c.alsaWait = reinterpret_cast<decltype(c.alsaWait)>(dlsym(library, "snd_pcm_wait"));
-            c.alsa = c.alsaOpen && c.alsaSetup && c.alsaRead && c.alsaRecover && c.alsaClose && c.alsaWait;
+            c.alsaStart = reinterpret_cast<decltype(c.alsaStart)>(dlsym(library, "snd_pcm_start"));
+            c.alsa = c.alsaOpen && c.alsaSetup && c.alsaRead && c.alsaRecover && c.alsaClose && c.alsaWait && c.alsaStart;
         }
         return c;
     }();
@@ -252,7 +254,7 @@ struct Microphone {
     bool open(const std::string& id, std::string& problem) {
         const SoundCalls& c = soundCalls();
         if (c.alsa && c.alsaOpen(&alsa, id.c_str(), 1, 1) == 0) {
-            if (c.alsaSetup(alsa, 2, 3, 2, 48000, 1, 200000) == 0) return true;
+            if (c.alsaSetup(alsa, 2, 3, 2, 48000, 1, 200000) == 0 && c.alsaStart(alsa) == 0) return true;
             c.alsaClose(alsa);
             alsa = nullptr;
         }
@@ -275,10 +277,17 @@ struct Microphone {
             seconds = clock(steadySeconds() - double(waiting) / 1e6 - double(frames) / 48000, long(frames));
             return long(frames);
         }
-        if (c.alsaWait(alsa, 100) <= 0) return 0;
-        long got = c.alsaRead(alsa, pcm, frames);
+        const int ready = c.alsaWait(alsa, 100);
+        if (ready == 0) return 0;
+        long got = ready < 0 ? ready : c.alsaRead(alsa, pcm, frames);
         if (got == -EAGAIN) return 0;
-        if (got < 0) got = c.alsaRecover(alsa, int(got), 1) == 0 ? 0 : -1;
+        if (got < 0) {
+            if (c.alsaRecover(alsa, int(got), 1) < 0) return -1;
+            c.alsaStart(alsa);
+            first = -1;
+            counted = 0;
+            return 0;
+        }
         seconds = clock(steadySeconds() - double(std::max<long>(got, 0)) / 48000, std::max<long>(got, 0));
         return got;
     }

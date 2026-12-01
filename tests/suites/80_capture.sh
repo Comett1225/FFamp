@@ -263,6 +263,11 @@ if [ "$SYSTEM" = Linux ] && [ -n "${CAPTURE_REAL_MICROPHONE:-}" ] && grep -q "^a
     check "Linux: sound alone records from the default microphone (ALSA, or PulseAudio)" cap_quiet $A capture $O/cap_real.m4a --audio default --seconds 1.5
     check "Linux: the microphone recording is about 1.5 s long" eval "$A probe $O/cap_real.m4a | grep -q 'duration 1\\.[45]'"
 fi
+if [ "$SYSTEM" = Linux ] && ldconfig -p | grep -q libasound.so.2 && cc -O1 -shared -fPIC -o $O/libasound_module_pcm_fakehw.so fakehw.c -l:libasound.so.2 2> /dev/null; then
+    printf 'pcm_type.fakehw { lib "%s" }\npcm.fakehw { type fakehw }\n' "$PWD/$O/libasound_module_pcm_fakehw.so" > $O/cap_fakehw.conf
+    cap_alsa() { ALSA_CONFIG_PATH="/usr/share/alsa/alsa.conf:$PWD/$O/cap_fakehw.conf" FAKEHW_OVERRUN_AT=0.5 $A capture $O/cap_fake.m4a --audio fakehw --seconds 1.5 2> /dev/null && $A probe $O/cap_fake.m4a | grep -q 'duration 1\.[45]'; }
+    check "Linux: an ALSA device that sends sound only once started, as hardware and PipeWire do, records 1.5 s through an overrun" cap_alsa
+fi
 if [ "$SYSTEM" = Windows ] && have_ffmpeg; then
     $F -f lavfi -t 3 -i "color=c=gray:s=640x360:r=30,drawbox=c=white:t=fill:enable='lt(mod(t\,1)\,0.03)'" -c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p $O/cap_cam.mp4
     $F -f lavfi -t 3 -i "aevalsrc='if(lt(mod(t\,1)\,0.05)\,0.6*sin(2*PI*1000*t)\,0)':s=48000" -ac 2 -c:a pcm_s16le $O/cap_mic.wav
@@ -271,5 +276,14 @@ if [ "$SYSTEM" = Windows ] && have_ffmpeg; then
     check "Media Foundation capture (a file as camera and microphone, through the same source reader and aggregate source as a device) records" grep -q "^captured" $O/cap_files.txt
     check "Media Foundation capture: picture and sound in sync (flash against beep)" $C sync $O/cap_files.mp4 60 1.9
     check "Media Foundation capture: the preview gives whole BGRA frames" eval "[ \$(wc -c < $O/cap_preview.raw) -ge $((160 * 90 * 4 * 20)) ] && [ \$((\$(wc -c < $O/cap_preview.raw) % (160 * 90 * 4))) = 0 ]"
+    $F -f lavfi -t 3 -i "testsrc2=s=640x360:r=30,noise=alls=40:allf=t" -c:v libx264 -bf 0 -g 30 -b:v 8M -pix_fmt yuv420p -movflags +faststart $O/cap_fast.mp4
+    python3 capturecheck.py stall $O/cap_fast.mp4 18791 $(($(wc -c < $O/cap_fast.mp4) / 2)) 150 &
+    cap_server=$!
+    sleep 2
+    cap_began=$(date +%s)
+    FFAMP_CAPTURE_FILES=1 timeout 120 $A capture $O/cap_stall.mp4 --video "file:http://127.0.0.1:18791/cap_fast.mp4" --seconds 1.5 > /dev/null 2>&1
+    cap_spent=$(($(date +%s) - cap_began))
+    kill $cap_server 2> /dev/null
+    check "Media Foundation capture: a camera that stops sending pictures still stops in time ($cap_spent s)" [ $cap_spent -le 15 ]
 fi
-rm -f $O/cap_*
+rm -f $O/cap_* $O/libasound_module_pcm_fakehw.so

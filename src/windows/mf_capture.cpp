@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <memory>
 #include <thread>
 
 namespace absent {
@@ -199,27 +200,37 @@ std::vector<CaptureDevice> captureDevices() {
 
 CaptureAccess captureAccess(bool) { return CaptureAccess::Authorized; }
 
+namespace {
+
+struct Wake {
+    std::atomic<bool> stop{false};
+    std::atomic<bool> ended{false};
+};
+
+}
+
 struct CaptureSession::Impl {
     std::unique_ptr<CaptureRecorder> recorder;
     std::unique_ptr<TestSource> test;
     std::vector<ComPtr<IMFMediaSource>> sources;
+    ComPtr<IMFMediaSource> joined;
     ComPtr<IMFSourceReader> reader;
-    std::atomic<bool> stop{false};
+    std::shared_ptr<Wake> wake = std::make_shared<Wake>();
     std::thread worker;
     int width = 0, height = 0, rate = 0, channels = 0;
     LONG stride = 0;
     bool floating = false;
     DWORD videoStream = DWORD(-1), soundStream = DWORD(-1);
 
-    void run() {
+    void run(const Wake& w, IMFSourceReader* source) {
         comReady();
         std::vector<int16_t> pcm;
-        while (!stop) {
+        while (!w.stop) {
             DWORD index = 0, flags = 0;
             LONGLONG time = 0;
             ComPtr<IMFSample> sample;
-            const HRESULT result = reader->ReadSample(DWORD(MF_SOURCE_READER_ANY_STREAM), 0, &index, &flags, &time, &sample);
-            if (stop) break;
+            const HRESULT result = source->ReadSample(DWORD(MF_SOURCE_READER_ANY_STREAM), 0, &index, &flags, &time, &sample);
+            if (w.stop) break;
             if (FAILED(result) || (flags & MF_SOURCE_READERF_ERROR)) {
                 recorder->fail("the capture stopped: " + reason(result));
                 break;
@@ -284,10 +295,14 @@ struct CaptureSession::Impl {
 
     void halt() {
         test.reset();
-        stop = true;
-        if (worker.joinable()) worker.join();
-        reader.Reset();
+        wake->stop = true;
+        if (joined) joined->Shutdown();
         for (auto& source : sources) source->Shutdown();
+        for (int waited = 0; worker.joinable() && !wake->ended && waited < 300; ++waited) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (worker.joinable() && wake->ended) worker.join();
+        else if (worker.joinable()) worker.detach();
+        reader.Reset();
+        joined.Reset();
         sources.clear();
     }
 
@@ -332,6 +347,7 @@ std::unique_ptr<CaptureSession> CaptureSession::open(const CaptureSpec& spec, st
         if (FAILED(mf->collection(&both))) return fail("the capture could not be set up");
         for (auto& item : s.sources) both->AddElement(item.Get());
         if (FAILED(mf->aggregate(both.Get(), &source))) return fail("the camera and the microphone could not be opened together");
+        s.joined = source;
     }
     ComPtr<IMFAttributes> settings;
     if (FAILED(mf->attributes(&settings, 2))) return fail("the capture could not be set up");
@@ -359,7 +375,10 @@ std::unique_ptr<CaptureSession> CaptureSession::open(const CaptureSpec& spec, st
     } else {
         s.soundStream = DWORD(-1);
     }
-    s.worker = std::thread([&s] { s.run(); });
+    s.worker = std::thread([&s, wake = s.wake, held = s.reader] {
+        s.run(*wake, held.Get());
+        wake->ended = true;
+    });
     return out;
 }
 

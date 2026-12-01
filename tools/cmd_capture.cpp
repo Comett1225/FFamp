@@ -132,6 +132,24 @@ int speech(const Args& args) {
     return 0;
 }
 
+int cover(const Args& args) {
+    if (args.plain.empty()) return fail("cover needs <file> [--max side] [--format rgba|rgb24|bgra|i420] [--out file]; prints the picture size");
+    PixelLayout layout = PixelLayout::Rgba;
+    if (!pixelLayoutNamed(args.get("format", "rgba"), layout)) return fail("bad --format");
+    std::vector<uint8_t> pixels;
+    int width = 0, height = 0;
+    std::string error;
+    if (!coverArt(args.plain[0], int(args.number("max", 100000)), layout, pixels, width, height, &error)) return fail(error);
+    printf("cover %dx%d\n", width, height);
+    if (args.has("out")) {
+        FILE* file = absent::openFile(args.get("out"), "wb");
+        const bool ok = file && fwrite(pixels.data(), 1, pixels.size(), file) == pixels.size();
+        if (file) fclose(file);
+        if (!ok) return fail("cannot write " + args.get("out"));
+    }
+    return 0;
+}
+
 int devices(const Args&) {
     printf("access\tvideo\t%s\n", captureAccessName(captureAccess(true)));
     printf("access\taudio\t%s\n", captureAccessName(captureAccess(false)));
@@ -181,6 +199,7 @@ int capture(const Args& args) {
 }
 
 Register devicesCommand("devices", devices);
+Register coverCommand("cover", cover);
 Register captureCommand("capture", capture);
 Register framesOutCommand("frames-out", framesOut);
 Register speechCommand("speech", speech);

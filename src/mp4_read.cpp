@@ -599,7 +599,7 @@ bool dataText(View item, std::string& text) {
     return found;
 }
 
-void itemList(View meta, std::map<std::string, std::string>& tags) {
+void itemList(View meta, std::map<std::string, std::string>& tags, std::vector<uint8_t>& cover) {
     if (meta.left() >= 8 && View{meta.p + 4, 4}.u32() != fourcc("hdlr")) meta.skip(4);
     std::vector<std::string> keys;
     boxes(meta, [&](uint32_t type, View body) {
@@ -614,6 +614,14 @@ void itemList(View meta, std::map<std::string, std::string>& tags) {
             }
         } else if (type == fourcc("ilst")) {
             boxes(body, [&](uint32_t item, View content) {
+                if (item == fourcc("covr")) {
+                    boxes(content, [&](uint32_t inner, View data) {
+                        const uint32_t kind = data.u32() & 0xFFFFFF;
+                        data.skip(4);
+                        if (inner == fourcc("data") && cover.empty() && data.ok && data.left() && (kind == 13 || kind == 14 || kind == 27)) cover.assign(data.p + data.at, data.p + data.at + data.left());
+                    });
+                    return;
+                }
                 std::string name = item >= 1 && item <= keys.size() ? keys[item - 1] : tagName(item);
                 std::string text;
                 if (!name.empty() && dataText(content, text) && !tags.count(name)) tags[name] = text;
@@ -622,7 +630,7 @@ void itemList(View meta, std::map<std::string, std::string>& tags) {
     });
 }
 
-void movieTags(View moov, std::map<std::string, std::string>& tags) {
+void movieTags(View moov, std::map<std::string, std::string>& tags, std::vector<uint8_t>& cover) {
     boxes(moov, [&](uint32_t type, View body) {
         if (type == fourcc("mvhd")) {
             uint8_t version = body.u8();
@@ -630,11 +638,11 @@ void movieTags(View moov, std::map<std::string, std::string>& tags) {
             uint64_t created = version ? body.u64() : body.u32();
             if (body.ok && created) tags["creation_time"] = clockText(created);
         } else if (type == fourcc("meta")) {
-            itemList(body, tags);
+            itemList(body, tags, cover);
         } else if (type == fourcc("udta")) {
             boxes(body, [&](uint32_t inner, View content) {
                 if (inner == fourcc("meta")) {
-                    itemList(content, tags);
+                    itemList(content, tags, cover);
                     return;
                 }
                 std::string name = tagName(inner);
@@ -903,6 +911,7 @@ struct Mp4Reader::Impl {
     FILE* file = nullptr;
     std::vector<Track> tracks;
     std::map<std::string, std::string> tags;
+    std::vector<uint8_t> cover;
     bool quicktime = false;
     ~Impl() { if (file) fclose(file); }
 };
@@ -915,6 +924,7 @@ const std::vector<Track>& Mp4Reader::tracks() const { return impl->tracks; }
 const char* Mp4Reader::format() const { return impl->quicktime ? "mov" : "mp4"; }
 
 const std::map<std::string, std::string>& Mp4Reader::tags() const { return impl->tags; }
+const std::vector<uint8_t>& Mp4Reader::attachedPicture() const { return impl->cover; }
 
 bool Mp4Reader::read(const Track& track, uint32_t index, uint8_t* out) {
     if (index >= track.samples.size()) return false;
@@ -968,7 +978,7 @@ std::unique_ptr<Mp4Reader> Mp4Reader::open(const std::string& path, std::string*
             if (fread(movie.data(), 1, movie.size(), file) != movie.size()) return fail("movie header cut short");
             seen = true;
             uint32_t movieScale = movieScaleOf(View{movie.data(), movie.size()});
-            movieTags(View{movie.data(), movie.size()}, reader->impl->tags);
+            movieTags(View{movie.data(), movie.size()}, reader->impl->tags, reader->impl->cover);
             boxes(View{movie.data(), movie.size()}, [&](uint32_t name, View content) {
                 if (name == fourcc("mvhd")) {
                     uint8_t version = content.u8();

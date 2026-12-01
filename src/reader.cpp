@@ -37,6 +37,11 @@ const std::map<std::string, std::string>& Reader::tags() const { return kNoTags;
 
 double Reader::statedSeconds() const { return -1; }
 
+const std::vector<uint8_t>& Reader::attachedPicture() const {
+    static const std::vector<uint8_t> none;
+    return none;
+}
+
 bool Reader::readAlpha(const Track&, uint32_t, std::vector<uint8_t>&) { return false; }
 
 const Track* Reader::first(Kind kind) const {

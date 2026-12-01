@@ -870,6 +870,22 @@ std::unique_ptr<Reader> openMatroska(const std::string& path, std::string* error
             at = body + e.size;
             continue;
         }
+        if (fits && e.id == kAttachments && reader->cover.empty() && reader->master(body, e.size, held)) {
+            children(View{held.data(), held.size()}, [&](uint32_t id, View file) {
+                if (id != 0x61A7 || !reader->cover.empty()) return;
+                std::string mime;
+                View data;
+                children(file, [&](uint32_t inner, View value) {
+                    if (inner == 0x4660) mime = text(value);
+                    else if (inner == 0x465C) data = value;
+                });
+                for (const char* kind : {"image/gif", "image/jpeg", "image/png", "image/tiff"}) {
+                    if (mime.compare(0, strlen(kind), kind) == 0 && data.n) reader->cover.assign(data.p, data.p + data.n);
+                }
+            });
+            at = body + e.size;
+            continue;
+        }
         if (fits && (e.id == kSeekHead || e.id == kCues || e.id == kAttachments || e.id == kChapters || e.id == kVoid || e.id == kChecksum || e.id == kTracks || e.id == kCluster)) {
             at = body + e.size;
             continue;

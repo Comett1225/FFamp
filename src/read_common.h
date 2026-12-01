@@ -37,12 +37,14 @@ public:
     const char* format() const override { return name; }
     const std::vector<Track>& tracks() const override { return list; }
     const Tags& tags() const override { return found; }
+    const std::vector<uint8_t>& attachedPicture() const override { return cover; }
     bool read(const Track& track, uint32_t index, uint8_t* out) override;
 
     Source source;
     const char* name = "";
     std::vector<Track> list;
     Tags found;
+    std::vector<uint8_t> cover;
 };
 
 void indexTrack(Track& track);
@@ -98,9 +100,11 @@ struct VorbisModes {
 };
 
 bool splitXiph(const std::vector<uint8_t>& laced, std::vector<View>& packets);
-void vorbisComments(const uint8_t* p, size_t n, Tags& tags);
+void vorbisComments(const uint8_t* p, size_t n, Tags& tags, std::vector<uint8_t>* picture = nullptr);
 uint64_t takeChannelMask(Tags& tags);
-uint64_t id3v2(Source& source, uint64_t at, Tags& tags);
+uint64_t id3v2(Source& source, uint64_t at, Tags& tags, std::vector<uint8_t>* picture = nullptr);
+bool pictureType(const std::string& mime, bool anyCase);
+bool flacPicture(const uint8_t* p, size_t n, std::vector<uint8_t>& picture);
 void id3v1(Source& source, Tags& tags);
 std::string utf16Text(const uint8_t* p, size_t n);
 

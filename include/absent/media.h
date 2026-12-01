@@ -76,6 +76,7 @@ public:
     virtual bool readAlpha(const Track& track, uint32_t index, std::vector<uint8_t>& out);
     virtual const std::map<std::string, std::string>& tags() const;
     virtual double statedSeconds() const;
+    virtual const std::vector<uint8_t>& attachedPicture() const;
     const Track* first(Kind kind) const;
 };
 
@@ -87,6 +88,7 @@ public:
     const std::vector<Track>& tracks() const override;
     bool read(const Track& track, uint32_t index, uint8_t* out) override;
     const std::map<std::string, std::string>& tags() const override;
+    const std::vector<uint8_t>& attachedPicture() const override;
 
 private:
     Mp4Reader();

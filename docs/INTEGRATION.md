@@ -141,6 +141,17 @@ Deliberate differences from ffprobe (all checked in `tests/suites/40_probe.sh`):
 - AV1: colour names come from the container only (the sequence header is not parsed). VP9 without a first key frame falls back to
   `vpcC`.
 
+## Cover pictures (stand in for `-map 0:v:disp:attached_pic:0`)
+
+`absent::coverArt(path, maxSide, layout, pixels, width, height, &error)` (`include/absent/capture.h`) and `ffamp cover <file> [--max N]
+[--format rgba|bgra|rgb24|i420] [--out file]` give the picture a sound file carries, fitted inside `maxSide` as the app's FFmpeg command
+fits it (`scale='min(N,iw)':'min(N,ih)':force_original_aspect_ratio=decrease`, never enlarged). `Reader::attachedPicture()` gives the
+picture's own bytes. The first picture FFmpeg shows as `attached_pic` is taken: ID3v2 `APIC`/`PIC` (MP3, AAC, FLAC, WAV `id3 ` chunk,
+AIFF `ID3 ` chunk; the MIME types FFmpeg knows), MP4/M4A/M4B `covr` (JPEG, PNG, BMP), FLAC `PICTURE` blocks, Ogg Vorbis and Opus
+`METADATA_BLOCK_PICTURE`, Matroska image attachments (GIF, JPEG, PNG, TIFF), ASF `WM/Picture`. PNG is decoded by FFamp, other pictures by
+ImageIO (Mac), WIC (Windows) and libjpeg (Linux: JPEG only, as no other cover kinds are decoded there). A file without a picture is an
+error ("no picture in this file"). Against FFmpeg's picture: 52 to 57 dB on a photo-like JPEG, identical for PNG.
+
 ## Frame pipes, speech and camera (stand in for the remaining ffmpeg calls)
 
 `include/absent/capture.h` holds `FrameReader`, `FrameWriter`, `convertSpeech` / `shapeSpeech`, `captureDevices`, `captureAccess` and

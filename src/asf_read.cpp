@@ -364,6 +364,16 @@ public:
 
     void keepTag(const Cursor& name, uint32_t type, const Cursor& value) {
         std::string text;
+        if (type == 1 && cover.empty() && utf16Text(name.p, name.n) == "WM/Picture") {
+            Cursor c = value;
+            c.skip(1);
+            const uint32_t size = c.u32();
+            std::string mime;
+            for (uint32_t unit = c.u16(); c.ok && unit; unit = c.u16()) mime += char(unit < 0x80 ? unit : '?');
+            while (c.ok && c.u16()) {}
+            if (c.ok && size && size <= c.left() && pictureType(mime, true)) cover.assign(c.p + c.at, c.p + c.at + size);
+            return;
+        }
         if (type == 0) text = utf16Text(value.p, value.n);
         else if ((type == 2 || type == 3) && value.n >= 4) text = std::to_string(le32(value.p));
         else if ((type == 2 || type == 5) && value.n >= 2) text = std::to_string(le16(value.p));

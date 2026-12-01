@@ -400,7 +400,8 @@ const char* flac(FileReader& reader, uint64_t start) {
         if (size > total - at - 4) break;
         std::vector<uint8_t> body;
         if (kind == 0 && size >= 34 && track.config.empty() && source.load(at + 4, 34, body, 34)) track.config = body;
-        else if (kind == 4 && source.load(at + 4, size, body, 16u << 20)) vorbisComments(body.data(), body.size(), reader.found);
+        else if (kind == 4 && source.load(at + 4, size, body, 16u << 20)) vorbisComments(body.data(), body.size(), reader.found, &reader.cover);
+        else if (kind == 6 && reader.cover.empty() && source.load(at + 4, size, body, 64u << 20)) flacPicture(body.data(), body.size(), reader.cover);
         at += 4 + uint64_t(size);
         if (last) break;
     }
@@ -430,7 +431,7 @@ std::unique_ptr<Reader> openRawAudio(const std::string& path, std::string* error
         problem = "cannot open file";
     } else {
         uint64_t at = 0;
-        while (uint64_t skip = id3v2(source, at, reader->found)) {
+        while (uint64_t skip = id3v2(source, at, reader->found, &reader->cover)) {
             if (skip > source.size() - at) break;
             at += skip;
         }

@@ -8,6 +8,8 @@ enum class PixelLayout { Rgba, Rgb24, I420, Bgra, Gray };
 bool pixelLayoutNamed(const std::string& name, PixelLayout& layout);
 size_t pixelBytes(PixelLayout layout, int width, int height);
 
+bool coverArt(const std::string& path, int maxSide, PixelLayout layout, std::vector<uint8_t>& out, int& width, int& height, std::string* error = nullptr);
+
 struct FrameReaderSpec {
     int width = 0;
     int height = 0;

@@ -410,7 +410,90 @@ uint64_t takeChannelMask(Tags& tags) {
     return mask;
 }
 
-void vorbisComments(const uint8_t* p, size_t n, Tags& tags) {
+bool pictureType(const std::string& mime, bool anyCase) {
+    static const char* const known[] = {"image/gif", "image/jpeg", "image/jpg", "image/jxl", "image/png", "image/tiff", "image/bmp", "image/webp", "JPG", "PNG"};
+    for (const char* name : known) {
+        if (mime.size() != strlen(name)) continue;
+        bool same = true;
+        for (size_t i = 0; i < mime.size() && same; ++i) same = anyCase ? tolower(uint8_t(mime[i])) == tolower(uint8_t(name[i])) : mime[i] == name[i];
+        if (same) return true;
+    }
+    return false;
+}
+
+bool flacPicture(const uint8_t* p, size_t n, std::vector<uint8_t>& picture) {
+    if (n < 34) return false;
+    const uint32_t mime = be32(p + 4);
+    if (mime == 0 || mime >= 64 || mime + 24 > n - 8) return false;
+    if (!pictureType(std::string(reinterpret_cast<const char*>(p + 8), mime), false)) return false;
+    size_t at = 8 + mime;
+    const uint32_t description = be32(p + at);
+    if (description > n - at - 4 || n - at - 4 - description < 20) return false;
+    at += 4 + description + 16;
+    const uint32_t size = be32(p + at);
+    at += 4;
+    if (!size || size > n - at) return false;
+    picture.assign(p + at, p + at + size);
+    return true;
+}
+
+namespace {
+
+bool base64(const char* text, size_t n, std::vector<uint8_t>& out) {
+    out.clear();
+    out.reserve(n / 4 * 3);
+    uint32_t value = 0;
+    int bits = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const char c = text[i];
+        int digit;
+        if (c >= 'A' && c <= 'Z') digit = c - 'A';
+        else if (c >= 'a' && c <= 'z') digit = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') digit = c - '0' + 52;
+        else if (c == '+') digit = 62;
+        else if (c == '/') digit = 63;
+        else if (c == '=') break;
+        else return false;
+        value = (value << 6) | uint32_t(digit);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(uint8_t(value >> bits));
+        }
+    }
+    return !out.empty();
+}
+
+bool apic(const std::vector<uint8_t>& c, bool three, std::vector<uint8_t>& picture) {
+    if (c.size() <= (three ? 6u : 4u)) return false;
+    const uint8_t encoding = c[0];
+    size_t at = 1;
+    std::string mime;
+    if (three) {
+        mime.assign(reinterpret_cast<const char*>(c.data() + 1), 3);
+        at = 4;
+    } else {
+        while (at < c.size() && c[at]) mime += char(c[at++]);
+        if (at >= c.size() || mime.size() >= 64) return false;
+        ++at;
+    }
+    if (!pictureType(mime, true) || at >= c.size()) return false;
+    ++at;
+    if (encoding == 1 || encoding == 2) {
+        while (at + 1 < c.size() && (c[at] || c[at + 1])) at += 2;
+        at += 2;
+    } else {
+        while (at < c.size() && c[at]) ++at;
+        ++at;
+    }
+    if (at >= c.size()) return false;
+    picture.assign(c.begin() + ptrdiff_t(at), c.end());
+    return true;
+}
+
+}
+
+void vorbisComments(const uint8_t* p, size_t n, Tags& tags, std::vector<uint8_t>* picture) {
     if (n < 8) return;
     size_t vendor = le32(p);
     if (vendor > n - 8) return;
@@ -424,16 +507,21 @@ void vorbisComments(const uint8_t* p, size_t n, Tags& tags) {
         if (size > n - at) return;
         const char* text = reinterpret_cast<const char*>(p + at);
         const char* equals = static_cast<const char*>(memchr(text, '=', size));
-        if (equals && size <= 65536) {
+        if (equals) {
             std::string key(text, equals);
             for (char& c : key) c = char(c >= 'A' && c <= 'Z' ? c + 32 : c);
-            put(tags, key, std::string(equals + 1, text + size));
+            std::vector<uint8_t> block;
+            if (key == "metadata_block_picture") {
+                if (picture && picture->empty() && base64(equals + 1, size_t(text + size - equals - 1), block)) flacPicture(block.data(), block.size(), *picture);
+            } else if (size <= 65536) {
+                put(tags, key, std::string(equals + 1, text + size));
+            }
         }
         at += size;
     }
 }
 
-uint64_t id3v2(Source& source, uint64_t at, Tags& tags) {
+uint64_t id3v2(Source& source, uint64_t at, Tags& tags, std::vector<uint8_t>* picture) {
     const uint8_t* h = source.view(at, 10);
     if (!h || memcmp(h, "ID3", 3) != 0 || h[3] == 0xFF || h[4] == 0xFF || ((h[6] | h[7] | h[8] | h[9]) & 0x80)) return 0;
     int version = h[3];
@@ -454,11 +542,17 @@ uint64_t id3v2(Source& source, uint64_t at, Tags& tags) {
         pos += head;
         if (length > body.size() - pos) break;
         const char* key = id3Key(f, three);
-        if (key && length && !(format & (version == 3 ? 0xE0 : 0x4C))) {
+        const bool cover = picture && picture->empty() && (three ? memcmp(f, "PIC", 3) == 0 : memcmp(f, "APIC", 4) == 0);
+        if ((key || cover) && length && !(format & (version == 3 ? 0xE0 : 0x4C))) {
             std::vector<uint8_t> content(body.begin() + pos, body.begin() + pos + length);
             if (version == 4 && ((format & 0x02) || (flags & 0x80))) unsynchronise(content);
             size_t skip = version == 4 && (format & 0x01) ? 4 : 0;
-            if (content.size() > skip) put(tags, key, id3Text(content.data() + skip, content.size() - skip));
+            if (cover && content.size() > skip) {
+                content.erase(content.begin(), content.begin() + ptrdiff_t(skip));
+                apic(content, three, *picture);
+            } else if (key && content.size() > skip) {
+                put(tags, key, id3Text(content.data() + skip, content.size() - skip));
+            }
         }
         pos += length;
     }

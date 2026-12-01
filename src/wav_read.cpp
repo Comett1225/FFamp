@@ -75,7 +75,7 @@ void riffInfo(Source& source, uint64_t at, uint64_t size, Tags& tags) {
 
 namespace {
 
-void riff(Source& source, Layout& w, Tags& tags) {
+void riff(Source& source, Layout& w, Tags& tags, std::vector<uint8_t>& cover) {
     const uint64_t total = source.size();
     uint64_t wideData = 0;
     uint64_t at = 12;
@@ -129,7 +129,7 @@ void riff(Source& source, Layout& w, Tags& tags) {
             const uint8_t* kind = source.view(body, 4);
             if (kind && be32(kind) == fourcc("INFO")) riffInfo(source, body + 4, size - 4, tags);
         } else if ((id == fourcc("id3 ") || id == fourcc("ID3 ")) && left >= size) {
-            id3v2(source, body, tags);
+            id3v2(source, body, tags, &cover);
         }
         if (size > left) break;
         at = body + size;
@@ -143,7 +143,7 @@ double extended(const uint8_t* p) {
     return std::isfinite(value) ? value : 0;
 }
 
-void aiff(Source& source, bool compressed, Layout& w, Tags& tags, bool& flip) {
+void aiff(Source& source, bool compressed, Layout& w, Tags& tags, std::vector<uint8_t>& cover, bool& flip) {
     const uint64_t total = source.size();
     uint64_t at = 12;
     w.bigEndian = true;
@@ -209,7 +209,7 @@ void aiff(Source& source, bool compressed, Layout& w, Tags& tags, bool& flip) {
         } else if (id == fourcc("(c) ")) {
             keep(tags, "copyright", chunkText(source, body, std::min(size, left)));
         } else if (id == fourcc("ID3 ") && left >= size) {
-            id3v2(source, body, tags);
+            id3v2(source, body, tags, &cover);
         }
         if (size > left) break;
         at = body + size;
@@ -232,10 +232,10 @@ std::unique_ptr<Reader> openWave(const std::string& path, std::string* error) {
     Layout w;
     if (memcmp(head, "FORM", 4) == 0) {
         reader->name = "aiff";
-        aiff(source, memcmp(head + 8, "AIFC", 4) == 0, w, reader->found, reader->flipSign);
+        aiff(source, memcmp(head + 8, "AIFC", 4) == 0, w, reader->found, reader->cover, reader->flipSign);
     } else {
         reader->name = "wav";
-        riff(source, w, reader->found);
+        riff(source, w, reader->found, reader->cover);
     }
     if (!w.described) return fail("no sound format description in this file");
     if (w.refused) return fail(w.refused);

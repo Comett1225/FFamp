@@ -111,13 +111,13 @@ std::unique_ptr<Reader> openOgg(const std::string& path, std::string* error) {
                     track.channels = data.size() > 9 ? data[9] : 0;
                     preSkip = data.size() >= 12 ? int64_t(le16(data.data() + 10)) : 0;
                 } else if (data.size() > 8 && memcmp(data.data(), "OpusTags", 8) == 0) {
-                    vorbisComments(data.data() + 8, data.size() - 8, reader->found);
+                    vorbisComments(data.data() + 8, data.size() - 8, reader->found, &reader->cover);
                 }
                 ++headersSeen;
                 return;
             }
             if (stream == Stream::Vorbis) {
-                if (data.size() > 7 && data[0] == 3) vorbisComments(data.data() + 7, data.size() - 7, reader->found);
+                if (data.size() > 7 && data[0] == 3) vorbisComments(data.data() + 7, data.size() - 7, reader->found, &reader->cover);
                 vorbisHeaders.push_back(std::move(data));
                 ++headersSeen;
                 return;
@@ -128,7 +128,7 @@ std::unique_ptr<Reader> openOgg(const std::string& path, std::string* error) {
                 return;
             }
             if (data[0] != 0xFF) {
-                if ((data[0] & 0x7F) == 4 && data.size() > 4) vorbisComments(data.data() + 4, data.size() - 4, reader->found);
+                if ((data[0] & 0x7F) == 4 && data.size() > 4) vorbisComments(data.data() + 4, data.size() - 4, reader->found, &reader->cover);
                 ++headersSeen;
                 return;
             }

@@ -2078,3 +2078,35 @@ three checks pass and the file's jumps are 12/12 on the Mac and 80/80 under WSL.
 Media Foundation still keeps its references across a jump to a non-IDR key frame there, with the same frames as `7616ed0`, and the
 software-decoder check keeps running on Windows. Mac, full `tests/run.sh`: 3,461 / 0 / 29 (`int2-517`: 3,455 / 0 / 30). Windows and
 Linux were run on `gop-517` in its recheck (Windows: only those two checks failed; Linux: no new failure).
+
+# FFamp as the computer app's only media engine (branch `default-55`)
+
+The library side of making FFamp the default on computers: every job the app still handed to FFmpeg, judged by FFmpeg 9.0.2 on the
+Mac (Homebrew), Windows 11 (BtbN) and Linux (Ubuntu 24.04 in WSL).
+
+| Job | What was missing | Now |
+|---|---|---|
+| Merge tool | no multi-clip join | `joinClips` / `ffamp join`: encode as the app's FFmpeg filter graph (fit, pad, upright, `fps`, `concat`, VFR into MP4) or copy as the concat demuxer (H.264 parameter sets at IDR pictures); same frame times as FFmpeg, every frame at 47 dB or better against FFmpeg's, flashes and beeps at the same times; copy keeps sound within half a packet where FFmpeg's copy drifts 30 to 90 ms |
+| Cover pictures | no attached pictures | `Reader::attachedPicture`, `coverArt`: ID3 APIC/PIC, MP4 `covr`, FLAC and Ogg pictures, Matroska attachments, ASF `WM/Picture`; 52 to 57 dB against FFmpeg's JPEG picture, identical PNG |
+| Camera on Windows and Linux | test pattern only | Media Foundation (aggregate source, one clock) and V4L2 + ALSA/PulseAudio behind `CaptureSession` |
+| Copy jobs FFmpeg did | MP4 could not hold DTS, H.263, FFV1, PNG; MOV could not hold Animation, DNxHD; Matroska could not hold FFV1 | stored as FFmpeg stores them |
+| Compress of HDR | labelled BT.709 | the source's labels and pixels kept (`EncodeSpec.color`) |
+| VideoToolbox at low rates | 1.6 times the rate asked | data-rate limit of 10/7 of the rate, as the app's `-maxrate` |
+| Software H.264/HEVC on the Mac | none | x264 and x265 (`build_mac.sh`), used when VideoToolbox refuses or `EncodeSpec.software` asks |
+| Windows/Linux compress and reverse | converted the colour labels the decoder only guessed (since round 519) | unlabelled sources keep their pixels, as on the Mac (`Color::guessed`) |
+| 6.1 on the Mac | AudioToolbox's WAVE order | FFmpeg's order (FL FR FC LFE BL BR BC), as on Windows and Linux |
+| vo-aacenc short files | FFmpeg read nothing from a 100-frame file | 448 silent frames in front make the priming 2,048 frames, a whole number of packets |
+
+`tests/sweep.py` (suite `95_sweep`) runs every file type the computer app imports (59 files) through probe, sound, frames, trim,
+compress, reverse, join, join by copy, strip sound, frames-in with sound, extract AAC and MP3; a failure counts only when the app's FFmpeg
+command does the same job: 568 checks, no problem on the Mac, Windows and Linux. `tests/export_check.py` (suite `96_exports`) writes
+every export the export screen offers: 53 exports on each system.
+
+Full runs of `tests/run.sh` (pass / fail / skip) before the last fixes, the three systems at once on the Mac and the PC:
+
+| System | Full run | What failed and what was done |
+|---|---|---|
+| Mac (arm64) | 3,637 / 6 / 29 | the Opus and Vorbis checksums came from Homebrew's libopus and libvorbis, the test build now links the ones the app ships (tables renewed); `caf_aac.caf`'s checksum moved by one unit in the last place because the 6.1 reorder sat inside AudioToolbox's pull, whose output depends on its stack layout (moved out; checksum back). `45_formats` 351 / 0, `75_installed` 187 / 0 after |
+| Windows (clang-cl) | 3,785 / 8 / 227 | `rd_vorbis.ogg`'s trim check read a stored end of -1 as a length (fixed in the check), two new checks compared ffprobe's CRLF output (fixed), Media Foundation's 500 kbit/s overshoot (its own rate control; skipped there), and the known speed checks: WMA 2 over 600 s (1.84 and 2.17 times FFmpeg's time; -O3 changed nothing), `wv_speed_v3.avi` (1.75; an SSE2 IDCT changed nothing, so it was not kept) and 10-bit HEVC at over 800 frames a second (Media Foundation). `10_video` 40 / 0 / 11 after |
+| Linux (WSL) | 3,922 / 7 / 204 | `rd_vorbis.ogg` (check fixed), the 100-frame AAC file (vo-aacenc fixed), `h264_mp3.asf`'s checksum (VA-API under load from the Windows run; passes alone), and the known speed checks: `wv_speed_v3.avi` (1.92), RGBA frame rates and 10-bit HEVC through WSL's d3d12 VA-API. `20_audio`, `30_readers`, `47_asf`, `70_tools`, `88_fixes` 794 / 0 after |
+

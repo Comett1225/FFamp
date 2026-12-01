@@ -67,15 +67,6 @@ struct SystemAudio : PacketDecoder {
             list.mBuffers[0].mData = scratch;
             UInt32 frames = kPull;
             OSStatus status = AudioConverterFillComplexBuffer(converter, input, this, &frames, &list, nullptr);
-            if (order == kAudioChannelLayoutTag_WAVE_6_1) {
-                for (UInt32 i = 0; i < frames; ++i) {
-                    float* f = scratch + size_t(i) * 7;
-                    const float centre = f[4];
-                    f[4] = f[5];
-                    f[5] = f[6];
-                    f[6] = centre;
-                }
-            }
             out.insert(out.end(), scratch, scratch + size_t(frames) * size_t(channels));
             if (status == kStarved) break;
             if (status != noErr) {
@@ -108,27 +99,39 @@ struct SystemAudio : PacketDecoder {
 
     void reset() override { build(); }
 
+    void drain(std::vector<float>& out) {
+        const size_t from = out.size();
+        pull(out);
+        if (order != kAudioChannelLayoutTag_WAVE_6_1) return;
+        for (size_t at = from; at + 7 <= out.size(); at += 7) {
+            const float centre = out[at + 4];
+            out[at + 4] = out[at + 5];
+            out[at + 5] = out[at + 6];
+            out[at + 6] = centre;
+        }
+    }
+
     void follow(const std::vector<uint8_t>& packet, std::vector<float>& out);
 
     void feed(const std::vector<uint8_t>& packet, std::vector<float>& out) override {
         if (mpeg) follow(packet, out);
         if (!speech) {
             waiting = &packet;
-            pull(out);
+            drain(out);
             return;
         }
         for (size_t at = 0; at < packet.size();) {
             size_t size = std::min<size_t>(amrFrameBytes(speech == 2, packet[at]), packet.size() - at);
             piece.assign(packet.begin() + long(at), packet.begin() + long(at + size));
             waiting = &piece;
-            pull(out);
+            drain(out);
             at += size;
         }
     }
 
     void finish(std::vector<float>& out) override {
         ending = true;
-        pull(out);
+        drain(out);
     }
 };
 
@@ -151,7 +154,7 @@ void SystemAudio::follow(const std::vector<uint8_t>& packet, std::vector<float>&
     AudioStreamBasicDescription next = from;
     if (!describeMpeg(packet, next) || next.mSampleRate == from.mSampleRate) return;
     ending = true;
-    pull(out);
+    drain(out);
     from.mSampleRate = next.mSampleRate;
     from.mFramesPerPacket = next.mFramesPerPacket;
     build();

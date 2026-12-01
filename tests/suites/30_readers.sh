@@ -103,7 +103,9 @@ for f in $RX/*.mkv $RX/*.webm $RX/*.mka; do check "$(basename $f) against ffprob
 payload_of() { "$FFMPEG" -nostdin -v error -i "$1" -map 0:$2 -c copy -f data - | md5; }
 same_payload() { [ "$(payload_of "$1" $3)" = "$(payload_of "$2" $3)" ]; }
 trims_like_ffmpeg() {
-    local trim=($($A packets "$1" | grep '^track.*audio' | cut -d' ' -f8,10))
+    local listed="$($A packets "$1")"
+    local trim=($(echo "$listed" | grep '^track.*audio' | cut -d' ' -f8,10))
+    [ "${trim[1]}" = -1 ] && trim[1]=$(echo "$listed" | awk '/^track/ { audio = $3 == "audio" } audio && NF == 6 && ($5 == "K" || $5 == "_") { if ($1 + $3 > end) end = $1 + $3 } END { print end }')
     [ "$(($($FFMPEG -nostdin -v error -i "$1" -vn -f s16le -ac 1 - | wc -c) / 2))" = "$((trim[1] - trim[0]))" ]
 }
 for f in cbr.mp3 vbr.mp3 opus.ogg vorbis.ogg hevc_opus.mkv mp3.mka; do check "$f trims to the length ffmpeg decodes" trims_like_ffmpeg $RX/$f; done

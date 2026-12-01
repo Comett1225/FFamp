@@ -165,7 +165,7 @@ fi
 if step dav1d; then
 fetch https://code.videolan.org/videolan/dav1d/-/archive/1.5.4/dav1d-1.5.4.tar.bz2 2abfb0c89212e6e4733a54e0ae509ec00a5b845a6360946f918806e14aedb011 dav1d dav1d-1.5.4.tar.bz2
 python -m pip install -q meson >/dev/null
-CC=cl meson setup out --buildtype release --default-library static --prefix "$PREFIX" --libdir lib -Db_vscrt=md -Denable_asm=true -Denable_tools=false -Denable_tests=false >/dev/null
+CC=clang-cl meson setup out --buildtype release --default-library static --prefix "$PREFIX" --libdir lib -Db_vscrt=md -Denable_asm=true -Denable_tools=false -Denable_tests=false >/dev/null
 ninja -C out -j "$JOBS" >/dev/null
 ninja -C out install >/dev/null
 fi

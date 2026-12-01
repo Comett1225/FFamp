@@ -259,4 +259,17 @@ if grep -q "^access.audio.authorized" $O/cap_devices.txt && [ -n "$cap_loop" ]; 
 else
     skip "recording sound from a real device (needs microphone access already given and a loopback device, so no headset is switched on)"
 fi
+if [ "$SYSTEM" = Linux ] && [ -n "${CAPTURE_REAL_MICROPHONE:-}" ] && grep -q "^audio.default" $O/cap_devices.txt; then
+    check "Linux: sound alone records from the default microphone (ALSA, or PulseAudio)" cap_quiet $A capture $O/cap_real.m4a --audio default --seconds 1.5
+    check "Linux: the microphone recording is about 1.5 s long" eval "$A probe $O/cap_real.m4a | grep -q 'duration 1\\.[45]'"
+fi
+if [ "$SYSTEM" = Windows ] && have_ffmpeg; then
+    $F -f lavfi -t 3 -i "color=c=gray:s=640x360:r=30,drawbox=c=white:t=fill:enable='lt(mod(t\,1)\,0.03)'" -c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p $O/cap_cam.mp4
+    $F -f lavfi -t 3 -i "aevalsrc='if(lt(mod(t\,1)\,0.05)\,0.6*sin(2*PI*1000*t)\,0)':s=48000" -ac 2 -c:a pcm_s16le $O/cap_mic.wav
+    cap_here=$(cygpath -m "$PWD")
+    FFAMP_CAPTURE_FILES=1 $A capture $O/cap_files.mp4 --video "file:$cap_here/$O/cap_cam.mp4" --audio "file:$cap_here/$O/cap_mic.wav" --seconds 3 --preview 160x90 > $O/cap_preview.raw 2> $O/cap_files.txt
+    check "Media Foundation capture (a file as camera and microphone, through the same source reader and aggregate source as a device) records" grep -q "^captured" $O/cap_files.txt
+    check "Media Foundation capture: picture and sound in sync (flash against beep)" $C sync $O/cap_files.mp4 60 1.9
+    check "Media Foundation capture: the preview gives whole BGRA frames" eval "[ \$(wc -c < $O/cap_preview.raw) -ge $((160 * 90 * 4 * 20)) ] && [ \$((\$(wc -c < $O/cap_preview.raw) % (160 * 90 * 4))) = 0 ]"
+fi
 rm -f $O/cap_*

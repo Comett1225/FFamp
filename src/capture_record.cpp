@@ -16,6 +16,23 @@ const size_t kWaitingLimit = 400;
 
 const char* const kTestDevice = "test";
 
+bool checkCapture(const CaptureSpec& spec, bool& test, std::string* error) {
+    auto fail = [&](const char* text) {
+        if (error) *error = text;
+        return false;
+    };
+    if (spec.video.empty() && (spec.audio.empty() || spec.record.empty())) return fail("capture needs a camera, or a microphone and a file to record");
+    if (spec.record.empty() && !spec.preview) return fail("capture needs a file to record or a preview");
+    if ((spec.previewWidth > 0) != (spec.previewHeight > 0) || spec.previewWidth > 16384 || spec.previewHeight > 16384) return fail("bad preview size");
+    const bool pictures = !spec.video.empty();
+    test = pictures ? spec.video == kTestDevice : spec.audio == kTestDevice;
+    if (pictures && !spec.audio.empty() && test != (spec.audio == kTestDevice)) return fail("the test devices cannot be mixed with real ones");
+    if (test && !pictures) return fail("the test microphone needs the test camera");
+    return true;
+}
+
+double steadySeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 const char* captureAccessName(CaptureAccess access) {
     switch (access) {
         case CaptureAccess::Authorized: return "authorized";

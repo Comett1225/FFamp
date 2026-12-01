@@ -54,6 +54,9 @@ private:
     std::vector<int16_t> quiet;
 };
 
+bool checkCapture(const CaptureSpec& spec, bool& test, std::string* error);
+double steadySeconds();
+
 class TestSource {
 public:
     TestSource(CaptureRecorder& recorder, bool sound);

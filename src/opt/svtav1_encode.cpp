@@ -1,4 +1,5 @@
 #include "soft_video.h"
+#include "parallel.h"
 #ifdef ABSENT_SVTAV1
 #include <algorithm>
 #include <cstring>
@@ -107,6 +108,8 @@ std::unique_ptr<SoftEncoder> openSvtAv1(const EncodeSpec& spec, std::string* err
     settings.transfer_characteristics = static_cast<decltype(settings.transfer_characteristics)>(spec.color.known ? spec.color.transfer : 1);
     settings.matrix_coefficients = static_cast<decltype(settings.matrix_coefficients)>(spec.color.known ? spec.color.matrix : 1);
     settings.color_range = EB_CR_STUDIO_RANGE;
+    const int threads = encoderThreads();
+    settings.level_of_parallelism = threads <= 1 ? 1 : threads <= 2 ? 2 : threads <= 5 ? 3 : threads <= 11 ? 4 : threads <= 23 ? 5 : 6;
     if (svt_av1_enc_set_parameter(encoder->handle, &settings) != EB_ErrorNone) return fail("the AV1 encoder refused these settings");
     if (svt_av1_enc_init(encoder->handle) != EB_ErrorNone) return fail("the AV1 encoder refused these settings");
     encoder->started = true;

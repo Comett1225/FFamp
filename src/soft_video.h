@@ -61,6 +61,7 @@ public:
     virtual bool finish(const PacketSink& sink) = 0;
     virtual uint32_t configType() const = 0;
     virtual std::vector<uint8_t> config() const = 0;
+    virtual void stop() {}
 };
 
 std::unique_ptr<SoftDecoder> openDav1d(int delay, std::string* error);

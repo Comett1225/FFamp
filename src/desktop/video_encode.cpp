@@ -94,6 +94,8 @@ const char* VideoEncoder::backend() const { return impl->soft->name(); }
 
 bool VideoEncoder::finish() { return impl->soft->finish(impl->keep()); }
 
+void VideoEncoder::stop() { impl->soft->stop(); }
+
 bool VideoEncoder::take(Packet& out) {
     std::lock_guard<std::mutex> hold(impl->lock);
     if (impl->packets.empty()) return false;

@@ -281,6 +281,10 @@ bool VideoEncoder::finish() {
     return status == noErr && !impl->failed;
 }
 
+void VideoEncoder::stop() {
+    if (impl->soft) impl->soft->stop();
+}
+
 bool VideoEncoder::take(Packet& out) {
     std::lock_guard<std::mutex> hold(impl->lock);
     if (impl->packets.empty()) return false;

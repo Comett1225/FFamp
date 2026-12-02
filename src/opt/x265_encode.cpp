@@ -1,6 +1,8 @@
 #include "soft_video.h"
 #ifdef ABSENT_X265
 #include "nal.h"
+#include "parallel.h"
+#include <string>
 #include <cmath>
 #include <x265.h>
 
@@ -74,6 +76,7 @@ std::unique_ptr<SoftEncoder> openX265(const EncodeSpec& spec, std::string* error
     x265_param* p = encoder->param = x265_param_alloc();
     if (!p || x265_param_default_preset(p, "fast", nullptr) < 0) return fail("the HEVC software encoder did not start");
     p->logLevel = X265_LOG_NONE;
+    x265_param_parse(p, "pools", std::to_string(encoderThreads()).c_str());
     p->sourceWidth = spec.width;
     p->sourceHeight = spec.height;
     p->internalCsp = X265_CSP_I420;

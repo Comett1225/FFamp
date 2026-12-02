@@ -236,6 +236,7 @@ public:
     bool encodeSurface(void* surface, int64_t pts, int64_t duration);
     const char* backend() const;
     bool finish();
+    void stop();
     bool take(Packet& out);
     uint32_t configType() const;
     std::vector<uint8_t> config() const;

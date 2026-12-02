@@ -1,6 +1,7 @@
 #include "soft_video.h"
 #ifdef ABSENT_X264
 #include "nal.h"
+#include "parallel.h"
 #include <cmath>
 #include <cstdint>
 #include <x264.h>
@@ -73,6 +74,7 @@ std::unique_ptr<SoftEncoder> openX264(const EncodeSpec& spec, std::string* error
     x264_param_t p;
     if (x264_param_default_preset(&p, "veryfast", nullptr) < 0) return fail("the H.264 software encoder did not start");
     p.i_log_level = X264_LOG_NONE;
+    p.i_threads = encoderThreads();
     p.i_width = spec.width;
     p.i_height = spec.height;
     p.i_csp = X264_CSP_I420;

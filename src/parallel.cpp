@@ -73,6 +73,8 @@ Pool& pool() {
 
 size_t parallelWidth() { return pool().helpers + 1; }
 
+int encoderThreads() { return int(std::max(2u, std::thread::hardware_concurrency()) - 1); }
+
 void parallelFor(size_t count, const std::function<void(size_t)>& job) { pool().run(count, job); }
 
 }

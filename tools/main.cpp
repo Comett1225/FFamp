@@ -5,6 +5,7 @@
 #include <io.h>
 #include <windows.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #endif
 
 namespace cli {
@@ -13,6 +14,25 @@ std::map<std::string, Command>& commands() {
     static std::map<std::string, Command> all;
     return all;
 }
+
+#ifdef _WIN32
+unsigned long processHandles() {
+    DWORD count = 0;
+    GetProcessHandleCount(GetCurrentProcess(), &count);
+    return count;
+}
+
+unsigned long processThreads() {
+    const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (all == INVALID_HANDLE_VALUE) return 0;
+    THREADENTRY32 entry{};
+    entry.dwSize = sizeof(entry);
+    unsigned long count = 0;
+    for (BOOL more = Thread32First(all, &entry); more; more = Thread32Next(all, &entry)) count += entry.th32OwnerProcessID == GetCurrentProcessId();
+    CloseHandle(all);
+    return count;
+}
+#endif
 
 }
 

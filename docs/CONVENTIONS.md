@@ -695,6 +695,12 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   DLL (`msmpeg2vdec.dll`) calls `SetThreadAffinityMask` when a stream begins, and on the Windows test PC (with WSL 2 running) that
   call waited 0 to 1.4 s at the first stream of every process, also without the GPU; FFamp points that DLL's import of the function at one that leaves
   the affinity alone (`skipAffinityCalls`), and the first stream starts in about 1 ms.
+- Closing a Media Foundation decoder or encoder flushes it, ends streaming, takes the D3D11 device manager back (decoder) and calls
+  `IMFShutdown::Shutdown`, so a hardware MFT gives back its session and work-queue threads (`fixcheck mf-released` opens the H.264
+  encoder 20 more times and checks the process keeps its handle and thread counts). A hardware (asynchronous) encoder waits for each
+  event at most 10 s, and `VideoEncoder::stop` (from any thread) ends that wait at once, so a stalled encoder fails instead of
+  hanging. x264, x265 and SVT-AV1 use one thread less than the logical processors (SVT-AV1: the level of parallelism it picks for
+  that count), so an export leaves a core for the rest of the system.
 - VA-API on Linux (`src/linux/vaapi*.cpp`, backend `vaapi`): libva and libva-drm are loaded with `dlopen` at the first video open, the
   first render node that initialises is used (Mesa's d3d12 driver under WSL, picked through `GALLIUM_DRIVER`), and any failure falls
   back to the software decoders; `FFAMP_NO_VAAPI` turns it off. The libva 2.22.0 headers come from `build_linux.sh` (`ABSENT_VAAPI`);

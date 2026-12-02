@@ -116,6 +116,11 @@ using Command = int (*)(const Args&);
 
 std::map<std::string, Command>& commands();
 
+#ifdef _WIN32
+unsigned long processHandles();
+unsigned long processThreads();
+#endif
+
 struct Register {
     Register(const char* name, Command command) { commands()[name] = command; }
 };

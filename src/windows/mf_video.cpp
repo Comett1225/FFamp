@@ -3,6 +3,7 @@
 #include "mf.h"
 #include <d3d11_4.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -49,6 +50,48 @@ struct Gpu {
         }
         *this = shared;
         return true;
+    }
+};
+
+void shutDown(IMFTransform* transform) {
+    transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+    transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+    ComPtr<IMFShutdown> shutdown;
+    if (SUCCEEDED(transform->QueryInterface(IID_PPV_ARGS(&shutdown)))) shutdown->Shutdown();
+}
+
+struct EventWait final : IMFAsyncCallback {
+    std::atomic<ULONG> refs{1};
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    ComPtr<IMFMediaEventGenerator> source;
+    ComPtr<IMFMediaEvent> event;
+    HRESULT status = S_OK;
+
+    explicit EventWait(IMFMediaEventGenerator* from) : source(from) {}
+    ~EventWait() { if (ready) CloseHandle(ready); }
+
+    STDMETHODIMP QueryInterface(REFIID id, void** out) override {
+        if (!out) return E_POINTER;
+        if (id != __uuidof(IUnknown) && id != __uuidof(IMFAsyncCallback)) {
+            *out = nullptr;
+            return E_NOINTERFACE;
+        }
+        *out = static_cast<IMFAsyncCallback*>(this);
+        AddRef();
+        return S_OK;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG left = --refs;
+        if (!left) delete this;
+        return left;
+    }
+    STDMETHODIMP GetParameters(DWORD*, DWORD*) override { return E_NOTIMPL; }
+    STDMETHODIMP Invoke(IMFAsyncResult* result) override {
+        event.Reset();
+        status = source->EndGetEvent(result, &event);
+        SetEvent(ready);
+        return S_OK;
     }
 };
 
@@ -110,6 +153,15 @@ struct MfVideoDecoder : SoftDecoder {
     D3D11_TEXTURE2D_DESC ringShape{};
     std::deque<Pending> pending;
     unsigned copies = 0;
+
+    ~MfVideoDecoder() override {
+        pending.clear();
+        for (auto& slot : ring) slot.Reset();
+        context.Reset();
+        if (!transform) return;
+        if (hardware) transform->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0);
+        shutDown(transform.Get());
+    }
 
     const char* name() const override { return hardware ? "mediafoundation-gpu" : "mediafoundation"; }
     bool drainKeepsState() const override { return false; }
@@ -342,12 +394,30 @@ struct MfVideoDecoder : SoftDecoder {
 struct MfVideoEncoder : SoftEncoder {
     ComPtr<IMFTransform> transform;
     ComPtr<IMFMediaEventGenerator> events;
+    ComPtr<EventWait> waiter;
+    HANDLE wake = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::atomic<bool> stopped{false};
+    bool waiting = false;
     EncodeSpec spec;
     bool hardware = false;
     bool providesSamples = false;
     DWORD outputSize = 0;
     std::vector<uint8_t> configBytes;
     std::string label;
+
+    ~MfVideoEncoder() override {
+        if (transform) shutDown(transform.Get());
+        if (waiting) WaitForSingleObject(waiter->ready, 1000);
+        waiter.Reset();
+        events.Reset();
+        transform.Reset();
+        if (wake) CloseHandle(wake);
+    }
+
+    void stop() override {
+        stopped = true;
+        if (wake) SetEvent(wake);
+    }
 
     const char* name() const override { return hardware ? "mediafoundation-gpu" : "mediafoundation"; }
     uint32_t configType() const override { return spec.hevc ? fourcc("hvcC") : fourcc("avcC"); }
@@ -375,6 +445,7 @@ struct MfVideoEncoder : SoftEncoder {
             if (SUCCEEDED(attributes->GetUINT32(MF_TRANSFORM_ASYNC, &async)) && async) {
                 attributes->SetUINT32(MF_TRANSFORM_ASYNC_UNLOCK, TRUE);
                 if (FAILED(transform.As(&events))) return false;
+                waiter.Attach(new EventWait(events.Get()));
             }
         }
         settings();
@@ -474,9 +545,16 @@ struct MfVideoEncoder : SoftEncoder {
     }
 
     bool waitEvent(MediaEventType& kind) {
-        ComPtr<IMFMediaEvent> event;
-        if (FAILED(events->GetEvent(0, &event))) return false;
-        return SUCCEEDED(event->GetType(&kind));
+        if (stopped || !wake || !waiter->ready) return false;
+        if (!waiting) {
+            if (FAILED(events->BeginGetEvent(waiter.Get(), nullptr))) return false;
+            waiting = true;
+        }
+        const HANDLE either[2] = {waiter->ready, wake};
+        if (WaitForMultipleObjects(2, either, FALSE, 10000) != WAIT_OBJECT_0) return false;
+        waiting = false;
+        const ComPtr<IMFMediaEvent> event = std::move(waiter->event);
+        return SUCCEEDED(waiter->status) && event && SUCCEEDED(event->GetType(&kind));
     }
 
     bool frameSample(const Picture& p, int64_t pts, int64_t duration, ComPtr<IMFSample>& sample) {

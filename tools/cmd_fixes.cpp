@@ -1674,6 +1674,28 @@ bool manyReaders() {
     }
     return save(scratch("after_readers.bin"), {1, 2, 3}) && load(scratch("after_readers.bin")).size() == 3;
 }
+
+bool mfReleased() {
+    EncodeSpec spec;
+    spec.width = 1280;
+    spec.height = 720;
+    spec.timescale = 30;
+    spec.fps = 30;
+    spec.bitrate = 4000000;
+    spec.codec = fourcc("avc1");
+    for (int i = 0; i < 3; ++i) if (!encoderWorks(spec)) return false;
+    const unsigned long handles = processHandles(), threads = processThreads();
+    for (int i = 0; i < 20; ++i) if (!encoderWorks(spec)) return false;
+    const unsigned long handlesAfter = processHandles(), threadsAfter = processThreads();
+    auto encoder = VideoEncoder::open(spec);
+    if (!encoder) return false;
+    const bool hardware = std::string(encoder->backend()) == "mediafoundation-gpu";
+    std::vector<uint8_t> black(size_t(spec.width) * spec.height * 3 / 2, 128);
+    encoder->stop();
+    const bool stops = !hardware || !encoder->encodeI420(black.data(), 0, 1);
+    printf("%s: handles %lu -> %lu, threads %lu -> %lu, stop %s\n", encoder->backend(), handles, handlesAfter, threads, threadsAfter, stops ? "ends the wait" : "ignored");
+    return stops && handlesAfter <= handles + 64 && threadsAfter <= threads + 4;
+}
 #endif
 
 std::vector<uint8_t> escapedNal(const std::string& bits, uint8_t head) {
@@ -2416,7 +2438,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"scaler-labels", scalerLabels},
 #endif
 #ifdef _WIN32
-    {"many-readers", manyReaders},
+    {"many-readers", manyReaders}, {"mf-released", mfReleased},
 #endif
     {"finish-twice", finishTwice}, {"many-tracks", manyTracks}, {"long-gap", longGap}, {"wma-block-align", wmaBlockAlign},
     {"interleave", interleave}, {"colour-unknown", colourUnknown}, {"copy-codecs", copyCodecs}, {"mkv-frame-rate", mkvFrameRate}, {"gif-hold", gifHold},

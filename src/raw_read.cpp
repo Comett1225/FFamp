@@ -442,7 +442,7 @@ std::unique_ptr<Reader> openRawAudio(const std::string& path, std::string* error
         else if (starts("#!AMR-WB\n")) problem = amr(*reader, true);
         else if (starts("#!AMR\n")) problem = amr(*reader, false);
         else if (starts("#!AMR")) problem = "multichannel AMR files are not supported";
-        else if (have >= 2 && head[0] == 0x0B && head[1] == 0x77) problem = dolby(*reader, at);
+        else if (head && have >= 2 && head[0] == 0x0B && head[1] == 0x77) problem = dolby(*reader, at);
         else problem = packets(*reader, at);
     }
     if (problem) {

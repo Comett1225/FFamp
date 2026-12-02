@@ -87,6 +87,8 @@ head -c 3000 /dev/urandom > $O/rd_noise.bin
 check "an empty file is refused with a message" refused $O/rd_empty.bin
 check "a text file is refused with a message" refused $O/rd_text.bin
 check "random bytes are refused with a message" refused $O/rd_noise.bin
+mkdir -p $O/rd_unreadable.mp4
+check "a file that opens but cannot be read is refused with a message" refused $O/rd_unreadable.mp4
 check "cut, flipped, shortened and padded fixtures never crash" python3 fuzz.py $O/rd_fuzz.bin $READER_FUZZ $RX/*.wav $RX/*.aiff $RX/*.aifc $RX/*.mp3 $RX/*.mp2 $RX/*.aac $RX/*.flac $RX/*.ogg $RX/*.mkv $RX/*.webm $RX/*.mka
 
 if ! have_ffmpeg; then

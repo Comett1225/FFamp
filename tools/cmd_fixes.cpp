@@ -1127,6 +1127,24 @@ bool finishTwice() {
     return !recorder.finish(nullptr) && !recorder.finish(nullptr) && recorder.failed(nullptr);
 }
 
+bool emptyVideo() {
+    auto source = Reader::open(fixtures + "/video/h264_270p.mp4");
+    const Track* from = source ? source->first(Kind::Video) : nullptr;
+    if (!from) return false;
+    const uint8_t frames[4] = {1, 2, 3, 4};
+    auto writer = Mp4Writer::open(scratch("no_pictures.mp4"));
+    if (!writer) return false;
+    writer->add(specOf(*from));
+    const int sound = writer->add(soundSpec("lpcm", 48000, 48000, 1));
+    if (!writer->write(sound, frames, 4, 0, 0, 2, true)) return false;
+    std::string error;
+    if (writer->finish(&error) || error != "a video track has no pictures") return false;
+    auto alone = Mp4Writer::open(scratch("sound_only.mp4"));
+    if (!alone) return false;
+    const int only = alone->add(soundSpec("lpcm", 48000, 48000, 1));
+    return alone->write(only, frames, 4, 0, 0, 2, true) && alone->finish();
+}
+
 bool manyTracks() {
     const std::string path = scratch("many.mka");
     auto writer = Writer::open(path);
@@ -2465,7 +2483,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
 #ifdef _WIN32
     {"many-readers", manyReaders}, {"mf-released", mfReleased},
 #endif
-    {"finish-twice", finishTwice}, {"many-tracks", manyTracks}, {"long-gap", longGap}, {"wma-block-align", wmaBlockAlign},
+    {"finish-twice", finishTwice}, {"empty-video", emptyVideo}, {"many-tracks", manyTracks}, {"long-gap", longGap}, {"wma-block-align", wmaBlockAlign},
     {"interleave", interleave}, {"colour-unknown", colourUnknown}, {"copy-codecs", copyCodecs}, {"mkv-frame-rate", mkvFrameRate}, {"gif-hold", gifHold},
     {"chroma-lines", chromaLines}, {"aac-mono-rate", aacMonoRate}, {"copy-tags", copyTags}, {"mkv-rotation", mkvRotation},
     {"avi-hostile", aviHostile}, {"mp4-sample-budget", mp4SampleBudget}, {"mp4-descriptions", mp4Descriptions}, {"mp4-edit-gaps", mp4EditGaps}, {"mp4-fragment-times", mp4FragmentTimes},

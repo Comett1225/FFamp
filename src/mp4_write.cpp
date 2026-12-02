@@ -917,6 +917,7 @@ bool Mp4Writer::finish(std::string* error) {
         h264 = h264 || t.spec.codec == fourcc("avc1");
     }
     if (!any) return fail("nothing was written");
+    for (const Out& t : impl->tracks) if (t.samples.empty() && t.spec.kind == Kind::Video) return fail("a video track has no pictures");
 
     Bytes head;
     size_t ftyp = head.open(fourcc("ftyp"));

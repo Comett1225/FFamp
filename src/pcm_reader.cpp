@@ -107,6 +107,7 @@ int PcmReader::sampleRate() const { return impl->rate; }
 int PcmReader::channels() const { return impl->channels; }
 int64_t PcmReader::length() const { return impl->length; }
 double PcmReader::mixPeak() const { return impl->mix->identity ? 1.0 : impl->mix->peak(); }
+const Reader& PcmReader::file() const { return *impl->file; }
 
 bool PcmReader::read(int64_t start, size_t frames, float* out) {
     Impl& r = *impl;

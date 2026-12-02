@@ -267,6 +267,8 @@ if [ "$SYSTEM" = Linux ] && ldconfig -p | grep -q libasound.so.2 && cc -O1 -shar
     printf 'pcm_type.fakehw { lib "%s" }\npcm.fakehw { type fakehw }\n' "$PWD/$O/libasound_module_pcm_fakehw.so" > $O/cap_fakehw.conf
     cap_alsa() { ALSA_CONFIG_PATH="/usr/share/alsa/alsa.conf:$PWD/$O/cap_fakehw.conf" FAKEHW_OVERRUN_AT=0.5 $A capture $O/cap_fake.m4a --audio fakehw --seconds 1.5 2> /dev/null && $A probe $O/cap_fake.m4a | grep -q 'duration 1\.[45]'; }
     check "Linux: an ALSA device that sends sound only once started, as hardware and PipeWire do, records 1.5 s through an overrun" cap_alsa
+    cap_drift() { ALSA_CONFIG_PATH="/usr/share/alsa/alsa.conf:$PWD/$O/cap_fakehw.conf" FAKEHW_SPEED=0.97 $A capture $O/cap_fake.m4a --audio fakehw --seconds 4 2>&1 >/dev/null | grep -q ', [1-9][0-9]* silent frames added' && $A probe $O/cap_fake.m4a | grep -q 'duration [34]\.[89]'; }
+    check "Linux: a microphone whose clock runs 3% slow gets silence added to stay on the system clock (before, its counted times never moved)" cap_drift
 fi
 if [ "$SYSTEM" = Windows ] && have_ffmpeg; then
     $F -f lavfi -t 3 -i "color=c=gray:s=640x360:r=30,drawbox=c=white:t=fill:enable='lt(mod(t\,1)\,0.03)'" -c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p $O/cap_cam.mp4

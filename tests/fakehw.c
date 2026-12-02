@@ -83,7 +83,8 @@ static uint64_t elapsed(Fake *f) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     double s = (now.tv_sec - f->began.tv_sec) + (now.tv_nsec - f->began.tv_nsec) / 1e9;
-    return (uint64_t)(s * f->io.rate);
+    const char *speed = getenv("FAKEHW_SPEED");
+    return (uint64_t)(s * f->io.rate * (speed ? atof(speed) : 1.0));
 }
 
 static int arm(Fake *f, int on) {

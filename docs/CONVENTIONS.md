@@ -214,6 +214,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
 - `PcmReader::mixPeak()` is the largest row sum of its channel mix (2.414 for 5.1 to stereo, 1 when nothing is mixed). Float output is
   not scaled, as FFmpeg's; 16-bit output is divided by it when it is above 1, as FFmpeg's resampler normalises its matrix for integer
   sample formats (`pcm --format s16le` does this, and so must anything else that turns `PcmReader` output into 16-bit samples).
+  `PcmReader::file()` is the `Reader` it opened, for track times without opening the file again.
 
 ## ASF: Windows Media files (.wma, .wmv, .asf)
 

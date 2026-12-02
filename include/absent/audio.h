@@ -53,6 +53,7 @@ public:
     int channels() const;
     int64_t length() const;
     double mixPeak() const;
+    const Reader& file() const;
     bool read(int64_t start, size_t frames, float* out);
 
 private:

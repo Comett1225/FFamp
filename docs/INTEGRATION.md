@@ -193,7 +193,9 @@ Things a caller has to know:
   `FFAMP_CAPTURE_FILES` set, ids `file:<path>` read a file through the same source reader (tests; the PC has no camera).
 - Linux: V4L2 cameras (`/dev/videoN` with sysfs `index` 0, as the app lists them; the device's current format as FFmpeg's `v4l2` input
   takes it, YUYV, NV12, YUV 4:2:0 or Motion JPEG) and the `default` microphone through ALSA (non-blocking) or PulseAudio, both loaded at
-  run time. Sound is timed by its sample count from the first block.
+  run time. Sound is timed by its sample count from the first block, moved onto the system clock when the two drift more than 30 ms
+  apart (their difference is smoothed over about a second), so a microphone whose clock runs off gets silence added or sound dropped
+  like on the other systems.
 - `capture` never asks for access unless `--ask` is given: without it a camera or microphone that is not already authorised is an
   error. The ids are AVFoundation unique ids (or `default`); `test` is a built-in test pattern with a tone, the stand-in for the app's
   fake camera. The preview is BGRA at the asked size; without a size it is the camera size, at most 1920 wide.

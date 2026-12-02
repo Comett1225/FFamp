@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -235,12 +236,18 @@ struct Camera {
 struct Microphone {
     void* pulse = nullptr;
     void* alsa = nullptr;
-    double first = -1;
+    double first = -1, drift = 0;
     int64_t counted = 0;
 
     double clock(double estimate, long got) {
-        if (first < 0) first = estimate;
-        const double at = first + double(counted) / 48000;
+        if (first < 0) first = estimate, drift = 0;
+        double at = first + double(counted) / 48000;
+        drift += (estimate - at - drift) * std::min(1.0, double(got) / 48000);
+        if (std::fabs(drift) > 0.03) {
+            first += drift;
+            at += drift;
+            drift = 0;
+        }
         counted += got;
         return at;
     }

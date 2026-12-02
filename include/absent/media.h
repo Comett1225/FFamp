@@ -183,6 +183,8 @@ bool copyYuv(const Frame& frame, std::vector<uint8_t>& out);
 bool copyBGRA(const Frame& frame, std::vector<uint8_t>& out);
 void bgraToI420(const uint8_t* pixels, size_t stride, int width, int height, uint8_t* out, bool redFirst = false);
 
+void keepFewerVideoFrames(bool on);
+
 class VideoDecoder {
 public:
     static std::unique_ptr<VideoDecoder> open(Reader& file, const Track& track, std::string* error = nullptr, bool software = false);

@@ -17,6 +17,10 @@
 namespace absent {
 
 std::unique_ptr<SoftDecoder> openStillDecoder(std::string* error);
+
+static std::atomic<bool> fewerFrames{false};
+
+void keepFewerVideoFrames(bool on) { fewerFrames = on; }
 std::unique_ptr<SoftDecoder> openPlatformVideo(const Track& track, const std::vector<uint8_t>& config, const StreamShape& shape, std::string* error);
 
 std::shared_ptr<Image> ImagePool::take() {
@@ -33,7 +37,7 @@ std::shared_ptr<Image> ImagePool::take() {
     return std::shared_ptr<Image>(image.release(), [home](Image* done) {
         if (auto pool = home.lock()) {
             std::lock_guard<std::mutex> hold(pool->lock);
-            if (pool->spare.size() < 24) {
+            if (pool->spare.size() < (fewerFrames ? 6u : 24u)) {
                 done->alpha.clear();
                 done->picture.keep.reset();
                 pool->spare.emplace_back(done);
@@ -482,7 +486,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     d.track = &track;
     d.shape.width = track.width;
     d.shape.height = track.height;
-    if (uint64_t(track.width) * uint64_t(track.height) > 2304u * 1296u) d.ahead = 4;
+    if (fewerFrames || uint64_t(track.width) * uint64_t(track.height) > 2304u * 1296u) d.ahead = 4;
 
     std::vector<uint8_t> config = track.config;
     if (apv) {

@@ -33,6 +33,7 @@ public:
     double length() const;
     double rate() const;
     uint32_t indexAt(double seconds) const;
+    uint32_t keyNear(uint32_t index) const;
     std::vector<uint32_t> steady(double start, double fps, double length, long count) const;
     bool read(uint32_t index, std::vector<uint8_t>& out);
 

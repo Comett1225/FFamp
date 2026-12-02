@@ -1076,6 +1076,31 @@ bool firstSync() {
     return decoder && decoder->frame(0) && decoder->frame(5) && decoder->frame(40);
 }
 
+bool keyNear() {
+    const std::string path = fixtures + "/video/h264_270p.mp4";
+    auto reader = Reader::open(path);
+    const Track* video = reader ? reader->first(Kind::Video) : nullptr;
+    FrameReaderSpec spec;
+    spec.width = 160;
+    spec.height = 90;
+    auto frames = FrameReader::open(path, spec);
+    if (!video || !frames || video->order.size() != frames->frames()) return false;
+    std::vector<uint32_t> keys;
+    for (uint32_t i = 0; i < video->order.size(); ++i) if (video->samples[video->order[i]].sync) keys.push_back(i);
+    if (keys.size() < 2) return false;
+    std::vector<uint8_t> pixels;
+    for (uint32_t i = 0; i < frames->frames(); ++i) {
+        const uint32_t key = frames->keyNear(i);
+        uint32_t best = keys.front();
+        for (uint32_t k : keys) if ((k > i ? k - i : i - k) < (best > i ? best - i : i - best)) best = k;
+        const uint32_t distance = key > i ? key - i : i - key;
+        if (!std::binary_search(keys.begin(), keys.end(), key) || distance != (best > i ? best - i : i - best)) return false;
+    }
+    for (uint32_t k : keys) if (!frames->read(frames->keyNear(k), pixels) || frames->keyNear(k) != k) return false;
+    printf("%zu key frames in %u\n", keys.size(), frames->frames());
+    return true;
+}
+
 #ifdef __APPLE__
 bool scalerLabels() {
     CVPixelBufferRef source = nullptr;
@@ -2433,7 +2458,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"flac-rate", flacRate}, {"lace-bounds", laceBounds}, {"vorbis-modes", vorbisModes}, {"sps-limits", spsLimits}, {"tag-flags", tagFlags},
     {"pcm-checked", pcmChecked}, {"after-finish", afterFinish}, {"pcm-trim", pcmTrim}, {"long-file", longFile}, {"stream-flags", streamFlags},
     {"late-trim", lateTrim}, {"empty-sample", emptySample}, {"wide-clock", wideClock}, {"avi-repeated-index", aviRepeatedIndex}, {"track-seconds", trackSeconds},
-    {"first-sync", firstSync}, 
+    {"first-sync", firstSync}, {"key-near", keyNear}, 
 #ifdef __APPLE__
     {"scaler-labels", scalerLabels},
 #endif

@@ -15,6 +15,8 @@ struct FrameReader::Impl {
     int turn = 0;
     double shift = 0;
     std::vector<uint8_t> upright;
+    std::vector<uint32_t> keys;
+    bool keyed = false;
 
     double time(uint32_t index) const { return double(decoder->pts(index) - track->mediaStart) / track->timescale + shift; }
 };
@@ -80,6 +82,22 @@ uint32_t FrameReader::indexAt(double seconds) const {
         else high = middle;
     }
     return low;
+}
+
+uint32_t FrameReader::keyNear(uint32_t index) const {
+    Impl& r = *impl;
+    const Track& t = *r.track;
+    if (!r.keyed) {
+        r.keyed = true;
+        if (t.order.size() == frames())
+            for (uint32_t i = 0; i < t.order.size(); ++i)
+                if (t.order[i] < t.samples.size() && t.samples[t.order[i]].sync) r.keys.push_back(i);
+    }
+    if (r.keys.empty()) return index;
+    auto after = std::lower_bound(r.keys.begin(), r.keys.end(), index);
+    if (after == r.keys.end()) return r.keys.back();
+    if (after == r.keys.begin() || *after - index <= index - *(after - 1)) return *after;
+    return *(after - 1);
 }
 
 std::vector<uint32_t> FrameReader::steady(double start, double fps, double length, long count) const {

@@ -107,6 +107,8 @@ struct CaptureSpec {
     int previewHeight = 0;
     double previewFps = 15;
     PreviewSink preview;
+    std::function<bool()> stillWanted;
+    PreviewSink still;
     int bitrate = 10000000;
     int audioBitrate = 160000;
     bool ask = false;

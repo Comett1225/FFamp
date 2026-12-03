@@ -76,6 +76,12 @@ void CaptureRecorder::preview(const Picture& picture, double seconds) {
     spec.preview(shown.data(), width, height, seconds);
 }
 
+void CaptureRecorder::still(const Picture& picture, double seconds) {
+    if (!spec.still || !spec.stillWanted || !spec.stillWanted()) return;
+    std::vector<uint8_t> whole;
+    if (pictureToLayout(picture, picture.width, picture.height, PixelLayout::Bgra, whole)) spec.still(whole.data(), picture.width, picture.height, seconds);
+}
+
 bool CaptureRecorder::begin(const Picture* picture) {
     std::string error;
     if (picture) {
@@ -140,6 +146,7 @@ void CaptureRecorder::video(const Picture& picture, void* pixelBuffer, double se
     std::lock_guard<std::mutex> hold(lock);
     if (!problem.empty() || finished) return;
     preview(picture, seconds);
+    still(picture, seconds);
     if (spec.record.empty()) {
         sums.width = picture.width;
         sums.height = picture.height;

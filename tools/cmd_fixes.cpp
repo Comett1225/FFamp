@@ -2469,6 +2469,65 @@ bool probeRateBudget() {
     return !json.empty() && std::chrono::steady_clock::now() - start < std::chrono::seconds(3);
 }
 
+bool proxyKeys() {
+    CompressJob job;
+    job.input = fixtures + "/tools/clip.mp4";
+    job.output = scratch("proxy_keys.mp4");
+    job.width = 320;
+    job.keySeconds = 0.25;
+    job.reorder = false;
+    if (!compress(job, nullptr)) return false;
+    auto made = Reader::open(job.output);
+    const Track* video = made ? made->first(Kind::Video) : nullptr;
+    if (!video || video->samples.size() < 8) return false;
+    const int most = std::max(1, int(std::lround(video->rate() * 0.25)));
+    int gap = 0, longest = 0;
+    for (uint32_t i = 0; i < video->samples.size(); ++i) {
+        gap = video->samples[i].sync ? 0 : gap + 1;
+        longest = std::max(longest, gap);
+        if (i > 0 && video->samples[i].pts <= video->samples[i - 1].pts) return false;
+    }
+    printf("longest run without a key frame %d of at most %d\n", longest, most - 1);
+    return longest < most;
+}
+
+bool captureStill() {
+    CaptureSpec spec;
+    spec.video = kTestDevice;
+    spec.previewWidth = 320;
+    spec.previewHeight = 180;
+    spec.previewFps = 240;
+    int previewWidth = 0, stillWidth = 0, stillHeight = 0, stills = 0;
+    bool wanted = true;
+    spec.preview = [&](const uint8_t*, int width, int, double) { previewWidth = width; };
+    spec.stillWanted = [&] { return wanted; };
+    spec.still = [&](const uint8_t* bgra, int width, int height, double) {
+        stillWidth = width;
+        stillHeight = height;
+        wanted = false;
+        ++stills;
+        if (std::abs(int(bgra[0]) - 200) > 3 || bgra[(size_t(width) * height - 1) * 4 + 3] != 255) stillWidth = 0;
+    };
+    CaptureRecorder recorder(spec, false);
+    const int width = 1280, height = 720;
+    std::vector<uint8_t> y(size_t(width) * height, 200), uv(size_t(width / 2) * (height / 2) * 2, 128);
+    absent::Picture picture;
+    picture.plane[0] = y.data();
+    picture.plane[1] = uv.data();
+    picture.plane[2] = uv.data() + uv.size() / 2;
+    picture.stride[0] = size_t(width);
+    picture.stride[1] = picture.stride[2] = size_t(width / 2);
+    picture.width = width;
+    picture.height = height;
+    picture.chromaWidth = width / 2;
+    picture.chromaHeight = height / 2;
+    picture.color.known = true;
+    picture.color.full = true;
+    for (int i = 0; i < 3; ++i) recorder.video(picture, nullptr, i / 30.0);
+    printf("preview %d wide, %d still of %dx%d\n", previewWidth, stills, stillWidth, stillHeight);
+    return previewWidth == 320 && stills == 1 && stillWidth == width && stillHeight == height;
+}
+
 const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"audio-gap", audioGap}, {"coded-gap-ts", codedGapTs}, {"empty-first-gap", emptyFirstGap}, {"aac-marks", aacMarks}, {"eac3-substreams", eac3Substreams}, {"long-silence", longSilence}, {"audio-lost", audioLost}, {"coded-loss", codedLoss}, {"coded-gap", codedGap}, {"audio-negative", audioNegative}, {"audio-held", audioHeld}, {"mix-centre", mixCentre}, {"s16-gain", s16Gain},
     {"wav-mask", wavMask}, {"flac-channels", flacChannels}, {"channel-order", channelOrder}, {"encoder-names", encoderNames}, {"opus-empty", opusEmpty}, {"aac-empty", aacEmpty}, {"short-files", shortFiles},
@@ -2491,7 +2550,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"writer-suffix", writerSuffix}, {"pcm-labels", pcmLabels}, {"creation-time", creationTime}, {"sample-entry-names", sampleEntryNames},
     {"mkv-track-cap", mkvTrackCap}, {"late-opus", lateOpus}, {"frames-from-zero", framesFromZero}, {"leading-pictures", leadingPictures},
     {"flac-successors", flacSuccessors}, {"compress-lead", compressLead}, {"ivf-shared-stamp", ivfSharedStamp}, {"kept-on-failure", keptOnFailure},
-    {"same-input", sameInput}, {"layer-one", layerOne}, {"probe-rate-budget", probeRateBudget},
+    {"same-input", sameInput}, {"proxy-keys", proxyKeys}, {"capture-still", captureStill}, {"layer-one", layerOne}, {"probe-rate-budget", probeRateBudget},
     {"own-video-shapes", ownVideoShapes}, {"vc1-concealed", vc1Concealed}, {"vc1-before-anchor", vc1BeforeAnchor}, {"mix-wide", mixWide}, {"speech-shapes", speechShapes}, {"quarter-chroma", quarterChroma},
 };
 

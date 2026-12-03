@@ -22,6 +22,7 @@ private:
         std::vector<int16_t> pcm;
     };
     void preview(const Picture& picture, double seconds);
+    void still(const Picture& picture, double seconds);
     bool begin(const Picture* picture);
     bool drain();
     void sound(const int16_t* pcm, size_t frames, double seconds);

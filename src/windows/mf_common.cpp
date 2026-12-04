@@ -4,6 +4,17 @@
 
 namespace absent {
 
+namespace {
+
+decltype(MediaFoundation::enumerate) systemEnumerate = nullptr;
+
+HRESULT WINAPI enumerateWithoutHardware(GUID category, UINT32 flags, const MFT_REGISTER_TYPE_INFO* in, const MFT_REGISTER_TYPE_INFO* out, IMFActivate*** list, UINT32* count) {
+    if (flags & MFT_ENUM_FLAG_HARDWARE) return E_FAIL;
+    return systemEnumerate(category, flags, in, out, list, count);
+}
+
+}
+
 const MediaFoundation* mediaFoundation() {
     static MediaFoundation found;
     static bool ready = [] {
@@ -17,6 +28,10 @@ const MediaFoundation* mediaFoundation() {
         bool all = take(found.startup, "MFStartup") && take(found.enumerate, "MFTEnumEx") && take(found.mediaType, "MFCreateMediaType") &&
                    take(found.sample, "MFCreateSample") && take(found.memoryBuffer, "MFCreateMemoryBuffer") && take(found.alignedBuffer, "MFCreateAlignedMemoryBuffer");
         take(found.deviceManager, "MFCreateDXGIDeviceManager");
+        if (all && std::getenv("FFAMP_FAIL_HARDWARE_MFT")) {
+            systemEnumerate = found.enumerate;
+            found.enumerate = enumerateWithoutHardware;
+        }
         return all && SUCCEEDED(found.startup(MF_VERSION, MFSTARTUP_NOSOCKET));
     }();
     return ready ? &found : nullptr;
@@ -43,10 +58,11 @@ bool transformExists(const GUID& category, const GUID& major, const GUID& input,
     for (UINT32 flags : {UINT32(MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_ASYNCMFT), UINT32(MFT_ENUM_FLAG_SYNCMFT)}) {
         IMFActivate** list = nullptr;
         UINT32 count = 0;
-        if (FAILED(mf->enumerate(category, flags | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER, &in, &out, &list, &count))) continue;
-        for (UINT32 i = 0; i < count; ++i) list[i]->Release();
-        CoTaskMemFree(list);
-        if (count) return true;
+        if (SUCCEEDED(mf->enumerate(category, flags | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER, &in, &out, &list, &count))) {
+            for (UINT32 i = 0; i < count; ++i) list[i]->Release();
+            CoTaskMemFree(list);
+            if (count) return true;
+        }
         if (hardwareOnly) break;
     }
     return false;

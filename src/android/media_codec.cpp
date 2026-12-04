@@ -246,9 +246,7 @@ std::unique_ptr<SoftVideo> SoftVideo::open(Reader& reader, const Track& t, std::
             return reader.read(t, led++, bytes.data());
         });
     }
-#ifdef ABSENT_XVID
-    else if (t.codec == fourcc("mp4v") && t.configType == fourcc("esds")) soft->codec = openXvid(t.config, t.width, t.height);
-#endif
+    else if (t.codec == fourcc("mp4v") && t.configType == fourcc("esds")) soft->codec = openMpeg4Video(t.config, t.width, t.height);
     else if (error) *error = "no software decoder for this video codec";
     if (!soft->codec) return nullptr;
     return soft;

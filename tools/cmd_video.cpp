@@ -1,4 +1,5 @@
 #include "cli.h"
+#include "../src/mpv.h"
 #include "absent/capture.h"
 #include "absent/probe.h"
 #include <algorithm>
@@ -416,6 +417,71 @@ int remux(const Args& args) {
     return 0;
 }
 
+int idct1180(const Args&) {
+    double c[8][8];
+    for (int k = 0; k < 8; ++k)
+        for (int n = 0; n < 8; ++n) c[k][n] = (k ? 0.5 : 0.5 / std::sqrt(2.0)) * std::cos((2 * n + 1) * k * M_PI / 16);
+    const int ranges[3][2] = {{256, 255}, {5, 5}, {300, 300}};
+    bool all = true;
+    for (int sign = 1; sign >= -1; sign -= 2) {
+        for (const auto& range : ranges) {
+            uint64_t seed = 1;
+            auto random = [&](long low, long high) {
+                seed = (seed * 1103515245 + 12345) & 0xffffffff;
+                const double x = double(seed & 0x7ffffffe) / double(0x7fffffff) * double(low + high + 1);
+                return long(x) - low;
+            };
+            double error[64] = {}, square[64] = {};
+            int peak = 0;
+            for (int b = 0; b < 10000; ++b) {
+                double pixels[64], coefficients[64];
+                int16_t block[64];
+                for (double& p : pixels) p = double(random(range[0], range[1]) * sign);
+                for (int v = 0; v < 8; ++v)
+                    for (int u = 0; u < 8; ++u) {
+                        double sum = 0;
+                        for (int y = 0; y < 8; ++y)
+                            for (int x = 0; x < 8; ++x) sum += pixels[y * 8 + x] * c[v][y] * c[u][x];
+                        coefficients[v * 8 + u] = std::clamp(std::floor(sum + 0.5), -2048.0, 2047.0);
+                        block[v * 8 + u] = int16_t(coefficients[v * 8 + u]);
+                    }
+                int32_t ours[64];
+                absent::mpv::idct(block, ours);
+                for (int y = 0; y < 8; ++y)
+                    for (int x = 0; x < 8; ++x) {
+                        double sum = 0;
+                        for (int v = 0; v < 8; ++v)
+                            for (int u = 0; u < 8; ++u) sum += coefficients[v * 8 + u] * c[v][y] * c[u][x];
+                        const int want = int(std::clamp(std::floor(sum + 0.5), -256.0, 255.0));
+                        const int got = std::clamp(ours[y * 8 + x], -256, 255);
+                        const int e = got - want;
+                        peak = std::max(peak, std::abs(e));
+                        error[y * 8 + x] += e;
+                        square[y * 8 + x] += e * e;
+                    }
+            }
+            double pmse = 0, omse = 0, pme = 0, ome = 0;
+            for (int i = 0; i < 64; ++i) {
+                pmse = std::max(pmse, square[i] / 10000);
+                omse += square[i];
+                pme = std::max(pme, std::fabs(error[i]) / 10000);
+                ome += error[i];
+            }
+            omse /= 640000;
+            ome = std::fabs(ome) / 640000;
+            const bool ok = peak <= 1 && pmse <= 0.06 && omse <= 0.02 && pme <= 0.015 && ome <= 0.0015;
+            all = all && ok;
+            printf("range -%d..%d sign %d: peak %d pmse %.4f omse %.4f pme %.4f ome %.5f %s\n", range[0], range[1], sign, peak, pmse, omse, pme, ome, ok ? "meets IEEE 1180" : "FAILS IEEE 1180");
+        }
+    }
+    int16_t zero[64] = {};
+    int32_t out[64];
+    absent::mpv::idct(zero, out);
+    for (int32_t v : out) all = all && v == 0;
+    return all ? 0 : 1;
+}
+
+Register idct1180Command("idct1180", idct1180);
 Register probeCommand("probe", probe);
 Register decodeCommand("decode", decode);
 Register framesCommand("frames", frames);

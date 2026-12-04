@@ -546,8 +546,8 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     } else if (h263) {
         d.soft = openH263(error);
     } else if (part2) {
-        d.soft = openXvid(config, track.width, track.height);
-        if (!d.soft) return fail("MPEG-4 part 2 video needs xvidcore, which was not found when building");
+        d.soft = openMpeg4Video(config, track.width, track.height);
+        if (!d.soft) return fail("cannot open the MPEG-4 part 2 video decoder");
     } else if (jpeg) {
         d.soft = openStillDecoder(error);
         d.shape.color = Color();
@@ -572,7 +572,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
                 return dav1d;
             }
             if (vp8 || vp9) return openVpxDecoder(vp8, why);
-            if (mpeg) return openMpeg2(config, why);
+            if (mpeg) return openMpegVideo(config, why);
             if (!h264) return openDe265(config, why);
             uint32_t led = 0;
             return openH264(config, why, [&d, &led](std::vector<uint8_t>& bytes) {

@@ -76,10 +76,12 @@ std::unique_ptr<SoftDecoder> openH264(const std::vector<uint8_t>& config, std::s
 std::unique_ptr<SoftDecoder> openH263(std::string* error);
 std::unique_ptr<SoftDecoder> openDe265(const std::vector<uint8_t>& config, std::string* error);
 std::unique_ptr<SoftDecoder> openMpeg2(const std::vector<uint8_t>& config, std::string* error);
+std::unique_ptr<SoftDecoder> openMpegVideo(const std::vector<uint8_t>& config, std::string* error);
 std::unique_ptr<SoftEncoder> openX264(const EncodeSpec& spec, std::string* error);
 std::unique_ptr<SoftEncoder> openOwnH264(const EncodeSpec& spec, std::string* error);
 std::unique_ptr<SoftEncoder> openX265(const EncodeSpec& spec, std::string* error);
 std::unique_ptr<SoftDecoder> openXvid(const std::vector<uint8_t>& esds, int width, int height);
+std::unique_ptr<SoftDecoder> openMpeg4Video(const std::vector<uint8_t>& esds, int width, int height);
 std::unique_ptr<SoftDecoder> openProRes(uint32_t codec, std::string* error);
 std::unique_ptr<SoftDecoder> openDv();
 std::unique_ptr<SoftDecoder> openRawVideo(const Track& track, std::string* error);

@@ -307,9 +307,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   low-frequency channel short of 5.1) are decoded as 5.1 with silent channels where the stream has none; a lone surround channel
   (2/1, 3/1 with LFE) plays from both back channels at -3 dB, as AudioToolbox and FFmpeg's resampler place it.
 - AMR and AC-3 output is moved to where FFmpeg's decoders put it (Apple's decoders give it 40, 95 and 256 frames later).
-- MPEG-4 part 2 without `ABSENT_XVID` is decoded by the system, which only knows Simple Profile. A stream that uses B-frames,
-  quarter-pixel motion or custom matrices is read and probed but `VideoDecoder::open` fails with a message that says so. With
-  `ABSENT_XVID` every MPEG-4 part 2 stream goes through Xvid (next section).
+- MPEG-4 part 2 (Simple and Advanced Simple Profile) is decoded by FFamp's own decoder on every system (next section).
 - JPEG pictures that are not 4:2:0 are refused by VideoToolbox; they are decoded through ImageIO and come out as 8-bit 4:4:4 BT.709
   limited-range frames (backend `imageio`).
 - Windows Media files open through the ASF reader (next section).
@@ -379,27 +377,19 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   as they are in a full-range 4:4:4 pixel buffer (G in the luma plane, B and R as the chroma pair) and the frame keeps matrix 0.
   Chroma narrower than half the width (4:1:1, 4:1:0) is stored in a 4:2:2 or 4:2:0 buffer, each sample repeated.
 
-## MPEG-4 part 2 through Xvid (`ABSENT_XVID`, `src/opt/xvid_decode.cpp`)
+## MPEG-4 part 2 (`src/mpeg4v_decode.cpp`, backend `ffamp-mpeg4`)
 
-- Built when xvidcore is found (FFAMP_DEPS from `third_party/build_mac.sh`, or Homebrew's `xvid` for developer builds). Then every
-  `mp4v` track with an `esds`, Simple and Advanced Simple Profile alike, is decoded by Xvid (backend `xvid`): one decoder, one look.
-  B-frames, quarter-pixel motion, GMC (S-VOPs), MPEG and custom quantiser matrices, interlaced field DCT and field motion in P-VOPs.
-- The decoder is opened with the track's width and height; the VOL headers come from the `esds` DecoderSpecificInfo (MP4, and the
-  descriptor the Matroska and AVI readers build). Each sample goes in as stored; DivX packed samples are already split by the AVI
-  reader.
-- Xvid runs in its low-delay packed mode (a DivX user data marker fed after the headers switches it on; DivX markers inside the
-  stream are renamed in the copy it reads so they cannot switch it off). In that mode every VOP comes out when it is decoded, so a
-  picture always carries the time of its own sample, nothing is held back (`drain` has nothing to give) and a jump needs no flush.
-  B-VOPs right after the key frame a jump starts from can lack a reference and come out wrong or not at all; they are shown before
-  that key frame, so they are never the frame asked for (a jump to one of them starts at the key frame before).
-- A jump destroys the Xvid instance; the next sample starts a new one with the headers again.
-- In a packed AVI an N-VOP that follows no packed pair (Xvid's encoder writes one at the end when it was flushed with B-frames
-  waiting) is a slot with no picture: the picture before it lasts longer, as FFmpeg shows it.
-- `xvid_global(XVID_GBL_INIT)` runs once per process (`std::call_once`); instances share nothing else.
-- Each sample is copied into a buffer with 64 zero bytes behind it: Xvid's bit reader (built with its default
-  `XVID_SAFE_BS_TAIL`) stops at the end of the stated length but still reads the next two words.
-- Xvid takes a stream without an `XviD` user data string as bug free; FFmpeg's workarounds for old Xvid builds (no user data and
-  the `XVID` fourcc) and for DivX 5 quarter-pixel chroma before build 1814 are not applied.
+- Every `mp4v` track with an `esds` goes through `openMpeg4Video` on every system (the Mac tries it before VideoToolbox):
+  B-frames, quarter-pixel motion, GMC (S-VOPs), MPEG and custom quantiser matrices, interlaced field DCT and field motion, video
+  packets. Details, choices and limits: `docs/MPEG4_VIDEO.md`.
+- The VOL headers come from the `esds` DecoderSpecificInfo (MP4, and the descriptor the Matroska and AVI readers build) or from
+  the stream itself. Each sample goes in as stored; DivX packed samples are already split by the AVI reader.
+- Every VOP comes out when it is decoded, with the time of its own sample, so nothing is held back (`drain` has nothing to give)
+  and a jump only forgets the reference pictures. B-VOPs right after the key frame a jump starts from lack a reference and give no
+  picture; they are shown before that key frame, so they are never the frame asked for.
+- An N-VOP (not coded) shows the last reference picture again; empty AVI placeholder chunks are not decoded at all.
+- Instances share nothing but the constant VLC tables (built once, thread-safe).
+- `src/opt/xvid_decode.cpp` (`ABSENT_XVID`) still compiles but nothing calls it.
 
 ## VC-1: WMV3, WVC1 and WMVA (`src/vc1_*.cpp`, backend `vc1`)
 
@@ -673,7 +663,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   `openStillDecoder` (WIC on Windows, libjpeg-turbo on Linux). On Linux `openPlatformVideo` is VA-API (below); the other hooks return
   nothing there yet. Media Foundation pictures are cut to the output type's minimum display aperture, so left and top cropping is kept.
 - The system decoder comes first and the software decoder stands behind it, on every system: Media Foundation for H.264, HEVC and
-  MPEG-2 on Windows, VA-API for H.264, HEVC, VP9 and AV1 on Linux, FFamp's own H.264 decoder, libde265, libmpeg2, libvpx and dav1d
+  MPEG-2 on Windows, VA-API for H.264, HEVC, VP9 and AV1 on Linux, FFamp's own H.264 and MPEG-1/2 decoders, libde265, libvpx and dav1d
   behind them. The software decoder takes a stream the system decoder refuses at open (Windows N without Media Foundation, H.264
   above 8 bits or other than 4:2:0, pictures under 64 pixels, no driver), and also later: when the system decoder's `decode` fails, or
   a frame does not come out of it even after the restarts at earlier key frames, `VideoDecoder` opens the software decoder once,
@@ -684,7 +674,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   (the chroma format of the first sample's sequence extension, `mpegChroma`); Media Foundation only HEVC no larger than level 6.2
   allows (35,651,584 samples, 16,888 a side; the profile, chroma format and bit depths come from `hvcC`). Media Foundation accepts
   every HEVC and MPEG-2 stream and then hangs (GPU), waits forever in its drain or gives no pictures (software) on HEVC 4:2:2, 4:4:4,
-  monochrome, 12-bit and larger pictures and on MPEG-2 4:2:2, so those go to libde265 and libmpeg2 from the start.
+  monochrome, 12-bit and larger pictures and on MPEG-2 4:2:2, so those go to libde265 and FFamp's MPEG-1/2 decoder from the start.
 - `encoders()` names the encoders `VideoEncoder` and `AacEncoder` really use, under FFmpeg's names for the same job: `h264_mf`,
   `hevc_mf` and `aac_mf` on Windows (x264, x265 and vo-aacenc behind them where Media Foundation cannot) and `libx264` there too
   (`software`, for the app's H.264 exports, which keep to the asked rate), `libx264` and `libx265` on Linux, and `aac` for vo-aacenc on both.
@@ -721,9 +711,9 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
 - Software paths: FFamp's own H.264 decoder (below), libde265 (monochrome HEVC comes out as 4:2:0 with neutral chroma, as dav1d's
   monochrome AV1), FFamp's own AAC decoder (`src/aac_*.cpp`: LC, HE-AAC, HE-AAC v2) and
   AC-3/E-AC-3 decoder, opencore-amr (AMR-NB, AMR-WB), mpg123 (MP1, MP2, MP3 on every desktop system: Media Foundation's MP3 decoder
-  places its sound 624 frames later than FFmpeg's), vo-aacenc (priming 1600), x264, x265, libvpx, dav1d, SVT-AV1, liboapv, xvidcore,
-  libopus, libvorbis, LAME, libmpeg2 (MPEG-1/2 when no system decoder takes the stream: always on Linux, on Windows for 4:2:2 and
-  without Media Foundation), libjpeg-turbo (Linux). libvpx also gives VP9 4:4:0 (profile 1).
+  places its sound 624 frames later than FFmpeg's), vo-aacenc (priming 1600), x264, x265, libvpx, dav1d, SVT-AV1, liboapv,
+  libopus, libvorbis, LAME, libjpeg-turbo (Linux). MPEG-4 part 2 and MPEG-1/2 video are FFamp's own decoders (xvidcore and libmpeg2
+  are no longer called). libvpx also gives VP9 4:4:0 (profile 1).
   vo-aacenc swaps any bitrate above 160 kbit/s per channel (or 6 bits per sample per channel, or below 4 kbit/s per channel) for its
   default of about 64 kbit/s per channel, so `openVoAac` clamps the asked bitrate into that range: mono at 192 to 320 kbit/s is
   encoded at 160 kbit/s. AudioToolbox on the Mac gets the highest applicable bitrate at or below the asked one (mono stops at 256).
@@ -736,7 +726,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   `rgb0` to `yuv420p` gives it (within 16 levels on the fixes suite's test frame, mean under 2).
 - Before draining, the decoder feeds up to 16 more samples until the asked frame arrives, so decoders with an output delay (Media
   Foundation after a flush, the H.264 decoder's frame threads) need no drain inside a stream. `SoftDecoder::drainKeepsState` is false for
-  decoders whose drain ends the stream (the H.264 decoder, Media Foundation, libmpeg2): after such a drain the next jump starts again at a key frame.
+  decoders whose drain ends the stream (the H.264 decoder, Media Foundation): after such a drain the next jump starts again at a key frame.
   `SoftDecoder::weavesFields` is true for Media Foundation and the H.264 decoder, which return one frame for an H.264 field pair. When a
   picture never arrives after a jump (a recovery point that is not an IDR, such as x264's intra refresh, whose pictures the H.264 decoder
   holds back until the refresh is complete, as FFmpeg does), the decoder starts again up to three key frames earlier before concealing.
@@ -793,22 +783,20 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   FFmpeg). 4:1:1 pictures convert to BGRA with the chroma sample centred on its four pixels, as swscale does; 4:1:0 pictures (YUV9,
   FFV1 4:1:0) likewise in both directions. A ProRes frame header field of 0, 2 or 3 says nothing about the colour, as in FFmpeg (a
   matrix of 0 there is not RGB), and frames larger than the other own codecs allow are refused.
-- MPEG-1/2 on Linux, and on Windows for 4:2:2 streams and Windows without Media Foundation: libmpeg2 (backend `libmpeg2`,
-  `openMpeg2`), used whenever `openPlatformVideo` gives nothing. `build_windows.sh` builds it with MSVC from its C code only (its x86
-  code is GCC inline assembly), so its IDCT on Windows is the C one; 4:2:2 MPEG-2 comes out as 4:2:2, 51 dB or better against ffmpeg. Each sample's time
-  goes in as libmpeg2's picture tag and comes back on the picture it shows, so B-frame order needs no help; field pictures are woven
-  in libmpeg2's own frame, and a sequence header with a new size ends the old pictures and starts again. A slice ends only at the
-  next start code, so pictures come out one sample late; the drain (a sequence end code) ends the stream. B-pictures that lead an
-  open GOP with no earlier reference (a file cut there, the first pictures after a jump) are handed out as the key picture they lead
-  to, where FFmpeg drops them. Colour comes from the sequence display extension; the range is always limited. libmpeg2's x86 IDCT
-  (SSE2) rounds differently from its C IDCT and from FFmpeg's: 60 to 65 dB against ffmpeg. The Windows build is libmpeg2's C code
-  only (MSVC takes none of its inline assembly).
+- MPEG-1/2 on Linux, and on Windows for 4:2:2 streams and Windows without Media Foundation: FFamp's own decoder (backend
+  `ffamp-mpeg2`, `openMpegVideo` in `src/mpeg12_decode.cpp`), used whenever `openPlatformVideo` gives nothing; on the Mac it takes
+  what VideoToolbox refuses and `--software`. Each picture comes out as soon as it is decoded with the time of its own sample (two
+  field pictures give one frame with the first field's time), so B-frame order needs no help and the drain has nothing to give; a
+  sequence header with a new size starts again. B-pictures that lead an open GOP with no earlier reference (a file cut there, the
+  first pictures after a jump) are handed out as the key picture they lead to, where FFmpeg drops them. Colour comes from the
+  sequence display extension; the range is always limited. 4:2:0, 4:2:2 and 4:4:4 come out as they are coded. Details and limits:
+  `docs/MPEG_VIDEO.md`. `src/opt/mpeg2_decode.cpp` (`ABSENT_MPEG2`, libmpeg2) still compiles but nothing calls it.
 - Motion JPEG and JPEG pictures on Linux: libjpeg-turbo (backend `libjpeg-turbo`, `openStillDecoder`), as WIC on Windows: the
   picture's own YCbCr planes (4:2:0, 4:2:2, 4:4:4, 4:1:1; greyscale with neutral 4:2:0 chroma) from `jpeg_read_raw_data`, full
   range, BT.601; RGB and other layouts through BGRX into limited BT.709 4:4:4, as WIC's fallback. libjpeg-turbo fills in the standard
   Huffman tables when a frame has none (AVI Motion JPEG). Two-field Motion JPEG packets are not put together (WIC does not either).
-- The formats suite's MPEG-1/2 and Motion JPEG checksums are VideoToolbox's on the Mac and `pictures_linux.md5` on Linux (x86-64,
-  libmpeg2's SIMD path); Windows skips them (Media Foundation and WIC), and every system judges the same files against ffmpeg within
+- The formats suite's MPEG-1/2 and Motion JPEG checksums are VideoToolbox's on the Mac and `pictures_linux.md5` on Linux (FFamp's
+  MPEG-1/2 decoder, the same on every processor, and libjpeg-turbo); Windows skips them (Media Foundation and WIC), and every system judges the same files against ffmpeg within
   the suite's floor.
 - Libraries: `third_party/build_linux.sh` (gcc, static, PIC, assembly with nasm) and `third_party/build_windows.sh` (Git Bash in a
   vcvars64 shell; the libraries build with MSVC, xvidcore with clang-cl, GNU make built from source for x264 and libvpx; NASM from the

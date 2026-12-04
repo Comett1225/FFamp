@@ -143,7 +143,7 @@ void mpeg4(const uint8_t* data, size_t size) {
     if (size < 2) return;
     static const int sizes[4][2] = {{160, 120}, {176, 144}, {161, 121}, {32, 32}};
     const int* shape = sizes[(data[0] ^ data[1]) & 3];
-    auto decoder = openXvid({}, shape[0], shape[1]);
+    auto decoder = openMpeg4Video({}, shape[0], shape[1]);
     if (!decoder) return;
     PictureSink look = [&](const Picture& p) {
         for (int i = 0; i < 3; ++i) {

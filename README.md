@@ -74,4 +74,10 @@ is linked; parts based on FFmpeg are listed in `docs/NOTICE.md`.
 - FFamp is inspired by FFmpeg.
 - Written from the specifications and the operating-system documentation. Parts based on FFmpeg are listed in `docs/NOTICE.md`.
 - No comments in source files; explanations go in `docs/`.
-- Licence: GPL-3.0-or-later (`LICENSE`).
+
+## Licence
+
+FFamp's own code is licensed under the Apache License 2.0 (`LICENSE`). The files based on FFmpeg's code stay under the GNU Lesser
+General Public License, version 2.1 or later (`COPYING.LGPLv2.1`), and LAME, mpg123 and libde265, which the desktop builds link,
+keep their LGPL licences. `LGPL_FILES.md` lists all of them; `docs/NOTICE.md` names the FFmpeg files and copyright holders each
+FFmpeg-based file comes from. Earlier commits, up to the AbsentMotion 5.4 releases, were released under GPL-3.0-or-later.

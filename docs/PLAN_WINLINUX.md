@@ -114,9 +114,10 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
 
 ## Licences
 
-- FFamp is GPL-3.0-or-later. Every added library is GPL-3.0 compatible: BSD-2/3, Apache-2.0, LGPL-2.1/3-or-later.
+- FFamp's own code is Apache-2.0 (GPL-3.0-or-later until AbsentMotion 5.5). Every added library is BSD-2/3, MIT, Apache-2.0 or
+  LGPL-2.1/3-or-later; LGPL parts are listed in `LGPL_FILES.md`.
 - No non-free code: no fdk-aac, no Cisco binary blob, no proprietary codec SDK. Media Foundation and WIC are system libraries
-  (the GPL's system library exception).
+  (system libraries of the operating system).
 - Decoders written from FFmpeg's code (ProRes, DV, FLAC, ALAC, AC-3, H.263) get one line each in `docs/NOTICE.md`, as before.
 - libjpeg-turbo's IJG licence asks that the documentation of a program shipped without its source say "this software is based in
   part on the work of the Independent JPEG Group"; that line goes into the app's notices with the licence texts.

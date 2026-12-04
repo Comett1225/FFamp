@@ -29,6 +29,22 @@ void Plane::extendRows(int from, int to) {
     }
 }
 
+namespace {
+
+template <class F>
+inline void fill4(uint8_t* dst, int stride, F f) {
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) dst[y * stride + x] = uint8_t(f(x, y));
+}
+
+template <class F>
+inline void fill8(uint8_t* dst, int stride, F f) {
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x) dst[y * stride + x] = uint8_t(f(x, y));
+}
+
+}
+
 void intra4x4Predict(uint8_t* dst, int stride, const uint8_t* topIn, const uint8_t* left, int topLeft, int mode, int available) {
     uint8_t top[8];
     if (available & HasTop) {
@@ -39,60 +55,96 @@ void intra4x4Predict(uint8_t* dst, int stride, const uint8_t* topIn, const uint8
         if (y < 0) return x < 0 ? topLeft : top[x];
         return left[y];
     };
-    auto out = [&](int x, int y, int v) { dst[y * stride + x] = uint8_t(v); };
-    for (int y = 0; y < 4; ++y) {
-        for (int x = 0; x < 4; ++x) {
+    switch (mode) {
+    case 0: {
+        fill4(dst, stride, [&](int x, int) {
             int v = 128;
-            switch (mode) {
-            case 0: v = P(x, -1); break;
-            case 1: v = P(-1, y); break;
-            case 2: {
-                const bool l = available & HasLeft, t = available & HasTop;
-                if (l && t) v = (P(0, -1) + P(1, -1) + P(2, -1) + P(3, -1) + P(-1, 0) + P(-1, 1) + P(-1, 2) + P(-1, 3) + 4) >> 3;
-                else if (l) v = (P(-1, 0) + P(-1, 1) + P(-1, 2) + P(-1, 3) + 2) >> 2;
-                else if (t) v = (P(0, -1) + P(1, -1) + P(2, -1) + P(3, -1) + 2) >> 2;
-                break;
-            }
-            case 3:
-                if (x == 3 && y == 3) v = (P(6, -1) + 3 * P(7, -1) + 2) >> 2;
-                else v = (P(x + y, -1) + 2 * P(x + y + 1, -1) + P(x + y + 2, -1) + 2) >> 2;
-                break;
-            case 4:
-                if (x > y) v = (P(x - y - 2, -1) + 2 * P(x - y - 1, -1) + P(x - y, -1) + 2) >> 2;
-                else if (x < y) v = (P(-1, y - x - 2) + 2 * P(-1, y - x - 1) + P(-1, y - x) + 2) >> 2;
-                else v = (P(0, -1) + 2 * P(-1, -1) + P(-1, 0) + 2) >> 2;
-                break;
-            case 5: {
-                const int z = 2 * x - y;
-                if (z >= 0 && !(z & 1)) v = (P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 1) >> 1;
-                else if (z >= 0) v = (P(x - (y >> 1) - 2, -1) + 2 * P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 2) >> 2;
-                else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
-                else v = (P(-1, y - 1) + 2 * P(-1, y - 2) + P(-1, y - 3) + 2) >> 2;
-                break;
-            }
-            case 6: {
-                const int z = 2 * y - x;
-                if (z >= 0 && !(z & 1)) v = (P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 1) >> 1;
-                else if (z >= 0) v = (P(-1, y - (x >> 1) - 2) + 2 * P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 2) >> 2;
-                else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
-                else v = (P(x - 1, -1) + 2 * P(x - 2, -1) + P(x - 3, -1) + 2) >> 2;
-                break;
-            }
-            case 7:
-                if (!(y & 1)) v = (P(x + (y >> 1), -1) + P(x + (y >> 1) + 1, -1) + 1) >> 1;
-                else v = (P(x + (y >> 1), -1) + 2 * P(x + (y >> 1) + 1, -1) + P(x + (y >> 1) + 2, -1) + 2) >> 2;
-                break;
-            case 8: {
-                const int z = x + 2 * y;
-                if (z <= 4 && !(z & 1)) v = (P(-1, y + (x >> 1)) + P(-1, y + (x >> 1) + 1) + 1) >> 1;
-                else if (z < 5) v = (P(-1, y + (x >> 1)) + 2 * P(-1, y + (x >> 1) + 1) + P(-1, y + (x >> 1) + 2) + 2) >> 2;
-                else if (z == 5) v = (P(-1, 2) + 3 * P(-1, 3) + 2) >> 2;
-                else v = P(-1, 3);
-                break;
-            }
-            }
-            out(x, y, v);
-        }
+            v = P(x, -1);
+            return v;
+        });
+        break;
+    }
+    case 1: {
+        fill4(dst, stride, [&](int, int y) {
+            int v = 128;
+            v = P(-1, y);
+            return v;
+        });
+        break;
+    }
+    case 2: {
+        int v = 128;
+        const bool l = available & HasLeft, t = available & HasTop;
+        if (l && t) v = (P(0, -1) + P(1, -1) + P(2, -1) + P(3, -1) + P(-1, 0) + P(-1, 1) + P(-1, 2) + P(-1, 3) + 4) >> 3;
+        else if (l) v = (P(-1, 0) + P(-1, 1) + P(-1, 2) + P(-1, 3) + 2) >> 2;
+        else if (t) v = (P(0, -1) + P(1, -1) + P(2, -1) + P(3, -1) + 2) >> 2;
+        for (int y = 0; y < 4; ++y) std::memset(dst + y * stride, v, 4);
+        break;
+    }
+    case 3: {
+        fill4(dst, stride, [&](int x, int y) {
+            int v = 128;
+            if (x == 3 && y == 3) v = (P(6, -1) + 3 * P(7, -1) + 2) >> 2;
+            else v = (P(x + y, -1) + 2 * P(x + y + 1, -1) + P(x + y + 2, -1) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 4: {
+        fill4(dst, stride, [&](int x, int y) {
+            int v = 128;
+            if (x > y) v = (P(x - y - 2, -1) + 2 * P(x - y - 1, -1) + P(x - y, -1) + 2) >> 2;
+            else if (x < y) v = (P(-1, y - x - 2) + 2 * P(-1, y - x - 1) + P(-1, y - x) + 2) >> 2;
+            else v = (P(0, -1) + 2 * P(-1, -1) + P(-1, 0) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 5: {
+        fill4(dst, stride, [&](int x, int y) {
+            int v = 128;
+            const int z = 2 * x - y;
+            if (z >= 0 && !(z & 1)) v = (P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 1) >> 1;
+            else if (z >= 0) v = (P(x - (y >> 1) - 2, -1) + 2 * P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 2) >> 2;
+            else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
+            else v = (P(-1, y - 1) + 2 * P(-1, y - 2) + P(-1, y - 3) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 6: {
+        fill4(dst, stride, [&](int x, int y) {
+            int v = 128;
+            const int z = 2 * y - x;
+            if (z >= 0 && !(z & 1)) v = (P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 1) >> 1;
+            else if (z >= 0) v = (P(-1, y - (x >> 1) - 2) + 2 * P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 2) >> 2;
+            else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
+            else v = (P(x - 1, -1) + 2 * P(x - 2, -1) + P(x - 3, -1) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 7: {
+        fill4(dst, stride, [&](int x, int y) {
+            int v = 128;
+            if (!(y & 1)) v = (P(x + (y >> 1), -1) + P(x + (y >> 1) + 1, -1) + 1) >> 1;
+            else v = (P(x + (y >> 1), -1) + 2 * P(x + (y >> 1) + 1, -1) + P(x + (y >> 1) + 2, -1) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 8: {
+        fill4(dst, stride, [&](int x, int y) {
+            int v = 128;
+            const int z = x + 2 * y;
+            if (z <= 4 && !(z & 1)) v = (P(-1, y + (x >> 1)) + P(-1, y + (x >> 1) + 1) + 1) >> 1;
+            else if (z < 5) v = (P(-1, y + (x >> 1)) + 2 * P(-1, y + (x >> 1) + 1) + P(-1, y + (x >> 1) + 2) + 2) >> 2;
+            else if (z == 5) v = (P(-1, 2) + 3 * P(-1, 3) + 2) >> 2;
+            else v = P(-1, 3);
+            return v;
+        });
+        break;
+    }
     }
 }
 
@@ -127,64 +179,101 @@ void intra8x8Predict(uint8_t* dst, int stride, const uint8_t* e, int mode, int a
         if (y < 0) return x < 0 ? e[8] : e[9 + x];
         return e[y];
     };
-    for (int y = 0; y < 8; ++y) {
-        for (int x = 0; x < 8; ++x) {
+    switch (mode) {
+    case 0: {
+        fill8(dst, stride, [&](int x, int) {
             int v = 128;
-            switch (mode) {
-            case 0: v = P(x, -1); break;
-            case 1: v = P(-1, y); break;
-            case 2: {
-                const bool l = available & HasLeft, t = available & HasTop;
-                int st = 0, sl = 0;
-                for (int i = 0; i < 8; ++i) {
-                    if (t) st += P(i, -1);
-                    if (l) sl += P(-1, i);
-                }
-                if (l && t) v = (st + sl + 8) >> 4;
-                else if (l) v = (sl + 4) >> 3;
-                else if (t) v = (st + 4) >> 3;
-                break;
-            }
-            case 3:
-                if (x == 7 && y == 7) v = (P(14, -1) + 3 * P(15, -1) + 2) >> 2;
-                else v = (P(x + y, -1) + 2 * P(x + y + 1, -1) + P(x + y + 2, -1) + 2) >> 2;
-                break;
-            case 4:
-                if (x > y) v = (P(x - y - 2, -1) + 2 * P(x - y - 1, -1) + P(x - y, -1) + 2) >> 2;
-                else if (x < y) v = (P(-1, y - x - 2) + 2 * P(-1, y - x - 1) + P(-1, y - x) + 2) >> 2;
-                else v = (P(0, -1) + 2 * P(-1, -1) + P(-1, 0) + 2) >> 2;
-                break;
-            case 5: {
-                const int z = 2 * x - y;
-                if (z >= 0 && !(z & 1)) v = (P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 1) >> 1;
-                else if (z >= 0) v = (P(x - (y >> 1) - 2, -1) + 2 * P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 2) >> 2;
-                else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
-                else v = (P(-1, y - 2 * x - 1) + 2 * P(-1, y - 2 * x - 2) + P(-1, y - 2 * x - 3) + 2) >> 2;
-                break;
-            }
-            case 6: {
-                const int z = 2 * y - x;
-                if (z >= 0 && !(z & 1)) v = (P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 1) >> 1;
-                else if (z >= 0) v = (P(-1, y - (x >> 1) - 2) + 2 * P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 2) >> 2;
-                else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
-                else v = (P(x - 2 * y - 1, -1) + 2 * P(x - 2 * y - 2, -1) + P(x - 2 * y - 3, -1) + 2) >> 2;
-                break;
-            }
-            case 7:
-                if (!(y & 1)) v = (P(x + (y >> 1), -1) + P(x + (y >> 1) + 1, -1) + 1) >> 1;
-                else v = (P(x + (y >> 1), -1) + 2 * P(x + (y >> 1) + 1, -1) + P(x + (y >> 1) + 2, -1) + 2) >> 2;
-                break;
-            case 8: {
-                const int z = x + 2 * y;
-                if (z <= 12 && !(z & 1)) v = (P(-1, y + (x >> 1)) + P(-1, y + (x >> 1) + 1) + 1) >> 1;
-                else if (z < 13) v = (P(-1, y + (x >> 1)) + 2 * P(-1, y + (x >> 1) + 1) + P(-1, y + (x >> 1) + 2) + 2) >> 2;
-                else if (z == 13) v = (P(-1, 6) + 3 * P(-1, 7) + 2) >> 2;
-                else v = P(-1, 7);
-                break;
-            }
-            }
-            dst[y * stride + x] = uint8_t(v);
+            v = P(x, -1);
+            return v;
+        });
+        break;
+    }
+    case 1: {
+        fill8(dst, stride, [&](int, int y) {
+            int v = 128;
+            v = P(-1, y);
+            return v;
+        });
+        break;
+    }
+    case 2: {
+        const bool l = available & HasLeft, t = available & HasTop;
+        int st = 0, sl = 0;
+        for (int i = 0; i < 8; ++i) {
+            if (t) st += P(i, -1);
+            if (l) sl += P(-1, i);
         }
+        int v = 128;
+        if (l && t) v = (st + sl + 8) >> 4;
+        else if (l) v = (sl + 4) >> 3;
+        else if (t) v = (st + 4) >> 3;
+        for (int y = 0; y < 8; ++y) std::memset(dst + y * stride, v, 8);
+        break;
+    }
+    case 3: {
+        fill8(dst, stride, [&](int x, int y) {
+            int v = 128;
+            if (x == 7 && y == 7) v = (P(14, -1) + 3 * P(15, -1) + 2) >> 2;
+            else v = (P(x + y, -1) + 2 * P(x + y + 1, -1) + P(x + y + 2, -1) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 4: {
+        fill8(dst, stride, [&](int x, int y) {
+            int v = 128;
+            if (x > y) v = (P(x - y - 2, -1) + 2 * P(x - y - 1, -1) + P(x - y, -1) + 2) >> 2;
+            else if (x < y) v = (P(-1, y - x - 2) + 2 * P(-1, y - x - 1) + P(-1, y - x) + 2) >> 2;
+            else v = (P(0, -1) + 2 * P(-1, -1) + P(-1, 0) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 5: {
+        fill8(dst, stride, [&](int x, int y) {
+            int v = 128;
+            const int z = 2 * x - y;
+            if (z >= 0 && !(z & 1)) v = (P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 1) >> 1;
+            else if (z >= 0) v = (P(x - (y >> 1) - 2, -1) + 2 * P(x - (y >> 1) - 1, -1) + P(x - (y >> 1), -1) + 2) >> 2;
+            else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
+            else v = (P(-1, y - 2 * x - 1) + 2 * P(-1, y - 2 * x - 2) + P(-1, y - 2 * x - 3) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 6: {
+        fill8(dst, stride, [&](int x, int y) {
+            int v = 128;
+            const int z = 2 * y - x;
+            if (z >= 0 && !(z & 1)) v = (P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 1) >> 1;
+            else if (z >= 0) v = (P(-1, y - (x >> 1) - 2) + 2 * P(-1, y - (x >> 1) - 1) + P(-1, y - (x >> 1)) + 2) >> 2;
+            else if (z == -1) v = (P(-1, 0) + 2 * P(-1, -1) + P(0, -1) + 2) >> 2;
+            else v = (P(x - 2 * y - 1, -1) + 2 * P(x - 2 * y - 2, -1) + P(x - 2 * y - 3, -1) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 7: {
+        fill8(dst, stride, [&](int x, int y) {
+            int v = 128;
+            if (!(y & 1)) v = (P(x + (y >> 1), -1) + P(x + (y >> 1) + 1, -1) + 1) >> 1;
+            else v = (P(x + (y >> 1), -1) + 2 * P(x + (y >> 1) + 1, -1) + P(x + (y >> 1) + 2, -1) + 2) >> 2;
+            return v;
+        });
+        break;
+    }
+    case 8: {
+        fill8(dst, stride, [&](int x, int y) {
+            int v = 128;
+            const int z = x + 2 * y;
+            if (z <= 12 && !(z & 1)) v = (P(-1, y + (x >> 1)) + P(-1, y + (x >> 1) + 1) + 1) >> 1;
+            else if (z < 13) v = (P(-1, y + (x >> 1)) + 2 * P(-1, y + (x >> 1) + 1) + P(-1, y + (x >> 1) + 2) + 2) >> 2;
+            else if (z == 13) v = (P(-1, 6) + 3 * P(-1, 7) + 2) >> 2;
+            else v = P(-1, 7);
+            return v;
+        });
+        break;
+    }
     }
 }
 
@@ -388,40 +477,45 @@ void inverse8x8(uint8_t* dst, int stride, const int32_t d[64]) {
     }
 }
 
-int sad(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
+namespace {
+
+template <int W, int H>
+int sadScalar(const uint8_t* a, int as, const uint8_t* b, int bs) {
     int s = 0;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) s += std::abs(a[y * as + x] - b[y * bs + x]);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) s += std::abs(a[y * as + x] - b[y * bs + x]);
     return s;
 }
 
-int satd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
-    int total = 0;
-    for (int by = 0; by < h; by += 4) {
-        for (int bx = 0; bx < w; bx += 4) {
-            int d[16], t[16];
-            for (int y = 0; y < 4; ++y)
-                for (int x = 0; x < 4; ++x) d[y * 4 + x] = a[(by + y) * as + bx + x] - b[(by + y) * bs + bx + x];
-            for (int y = 0; y < 4; ++y) {
-                const int s01 = d[y * 4] + d[y * 4 + 1], d01 = d[y * 4] - d[y * 4 + 1];
-                const int s23 = d[y * 4 + 2] + d[y * 4 + 3], d23 = d[y * 4 + 2] - d[y * 4 + 3];
-                t[y * 4] = s01 + s23;
-                t[y * 4 + 1] = s01 - s23;
-                t[y * 4 + 2] = d01 + d23;
-                t[y * 4 + 3] = d01 - d23;
-            }
-            int s = 0;
-            for (int x = 0; x < 4; ++x) {
-                const int s01 = t[x] + t[4 + x], d01 = t[x] - t[4 + x], s23 = t[8 + x] + t[12 + x], d23 = t[8 + x] - t[12 + x];
-                s += std::abs(s01 + s23) + std::abs(s01 - s23) + std::abs(d01 + d23) + std::abs(d01 - d23);
-            }
-            total += (s + 1) >> 1;
-        }
+int hadamard4(const uint8_t* a, int as, const uint8_t* b, int bs) {
+    int d[16], t[16];
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) d[y * 4 + x] = a[y * as + x] - b[y * bs + x];
+    for (int y = 0; y < 4; ++y) {
+        const int s01 = d[y * 4] + d[y * 4 + 1], d01 = d[y * 4] - d[y * 4 + 1];
+        const int s23 = d[y * 4 + 2] + d[y * 4 + 3], d23 = d[y * 4 + 2] - d[y * 4 + 3];
+        t[y * 4] = s01 + s23;
+        t[y * 4 + 1] = s01 - s23;
+        t[y * 4 + 2] = d01 + d23;
+        t[y * 4 + 3] = d01 - d23;
     }
-    return total;
+    int s = 0;
+    for (int x = 0; x < 4; ++x) {
+        const int s01 = t[x] + t[4 + x], d01 = t[x] - t[4 + x], s23 = t[8 + x] + t[12 + x], d23 = t[8 + x] - t[12 + x];
+        s += std::abs(s01 + s23) + std::abs(s01 - s23) + std::abs(d01 + d23) + std::abs(d01 - d23);
+    }
+    return s;
 }
 
-int sa8d(const uint8_t* a, int as, const uint8_t* b, int bs) {
+template <int W, int H>
+int satdScalar(const uint8_t* a, int as, const uint8_t* b, int bs) {
+    int total = 0;
+    for (int by = 0; by < H; by += 4)
+        for (int bx = 0; bx < W; bx += 4) total += hadamard4(a + by * as + bx, as, b + by * bs + bx, bs);
+    return total >> 1;
+}
+
+int sa8dScalar(const uint8_t* a, int as, const uint8_t* b, int bs) {
     int d[64];
     for (int y = 0; y < 8; ++y)
         for (int x = 0; x < 8; ++x) d[y * 8 + x] = a[y * as + x] - b[y * bs + x];
@@ -451,7 +545,108 @@ int sa8d(const uint8_t* a, int as, const uint8_t* b, int bs) {
     return (sum + 2) >> 2;
 }
 
+template <int W, int H>
+int ssdScalar(const uint8_t* a, int as, const uint8_t* b, int bs) {
+    int s = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const int d = a[y * as + x] - b[y * bs + x];
+            s += d * d;
+        }
+    return s;
+}
+
+void averageScalar(uint8_t* dst, int ds, const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
+    for (int r = 0; r < h; ++r)
+        for (int c = 0; c < w; ++c) dst[r * ds + c] = uint8_t((a[r * as + c] + b[r * bs + c] + 1) >> 1);
+}
+
+void halfRowScalar(const uint8_t* row, int stride, int x0, int x1, int16_t* scratch, uint8_t* H, uint8_t* V, uint8_t* C) {
+    int16_t* t = scratch - (x0 - 2);
+    for (int x = x0 - 2; x < x1 + 3; ++x) {
+        const uint8_t* p = row + x;
+        t[x] = int16_t(p[-2 * stride] - 5 * p[-stride] + 20 * p[0] + 20 * p[stride] - 5 * p[2 * stride] + p[3 * stride]);
+    }
+    for (int x = x0; x < x1; ++x) {
+        const int b1 = row[x - 2] - 5 * row[x - 1] + 20 * row[x] + 20 * row[x + 1] - 5 * row[x + 2] + row[x + 3];
+        H[x] = clip1((b1 + 16) >> 5);
+        V[x] = clip1((t[x] + 16) >> 5);
+        const int j1 = t[x - 2] - 5 * t[x - 1] + 20 * t[x] + 20 * t[x + 1] - 5 * t[x + 2] + t[x + 3];
+        C[x] = clip1((j1 + 512) >> 10);
+    }
+}
+
+int quantScalar(int16_t* levels, const int16_t* coef, const int32_t* mf, int bias, int shift, int count) {
+    int nz = 0;
+    for (int i = 0; i < count; ++i) {
+        const int c = coef[i];
+        const int a = ((c < 0 ? -c : c) * mf[i] + bias) >> shift;
+        levels[i] = int16_t(c < 0 ? -a : a);
+        nz |= a;
+    }
+    return nz != 0;
+}
+
+}
+
+Kernels kernels;
+
+void scalarKernels(Kernels& k) {
+    k.sad[0] = sadScalar<16, 16>;
+    k.sad[1] = sadScalar<16, 8>;
+    k.sad[2] = sadScalar<8, 16>;
+    k.sad[3] = sadScalar<8, 8>;
+    k.sad[4] = sadScalar<4, 4>;
+    k.satd[0] = satdScalar<16, 16>;
+    k.satd[1] = satdScalar<16, 8>;
+    k.satd[2] = satdScalar<8, 16>;
+    k.satd[3] = satdScalar<8, 8>;
+    k.satd[4] = satdScalar<4, 4>;
+    k.sa8d = sa8dScalar;
+    k.ssd[0] = ssdScalar<16, 16>;
+    k.ssd[1] = ssdScalar<8, 8>;
+    k.ssd[2] = ssdScalar<4, 4>;
+    k.average = averageScalar;
+    k.halfRow = halfRowScalar;
+    k.quant = quantScalar;
+}
+
+void initKernels() {
+    scalarKernels(kernels);
+    initKernelsNeon(kernels);
+    initKernelsX86(kernels);
+}
+
+int sizeIndex(int w, int h) {
+    if (w == 16) return h == 16 ? 0 : h == 8 ? 1 : -1;
+    if (w == 8) return h == 16 ? 2 : h == 8 ? 3 : -1;
+    if (w == 4 && h == 4) return 4;
+    return -1;
+}
+
+int sad(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
+    const int i = sizeIndex(w, h);
+    if (i >= 0) return kernels.sad[i](a, as, b, bs);
+    int s = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) s += std::abs(a[y * as + x] - b[y * bs + x]);
+    return s;
+}
+
+int satd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
+    const int i = sizeIndex(w, h);
+    if (i >= 0) return kernels.satd[i](a, as, b, bs);
+    int total = 0;
+    for (int by = 0; by < h; by += 4)
+        for (int bx = 0; bx < w; bx += 4) total += hadamard4(a + by * as + bx, as, b + by * bs + bx, bs);
+    return total >> 1;
+}
+
+int sa8d(const uint8_t* a, int as, const uint8_t* b, int bs) { return kernels.sa8d(a, as, b, bs); }
+
 uint64_t ssd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
+    if (w == 16 && h == 16) return uint64_t(kernels.ssd[0](a, as, b, bs));
+    if (w == 8 && h == 8) return uint64_t(kernels.ssd[1](a, as, b, bs));
     uint64_t s = 0;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
@@ -464,25 +659,8 @@ uint64_t ssd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
 void halfPlanes(const Plane& f, Plane* half, int fromRow, int toRow) {
     const int margin = f.pad - 4;
     const int x0 = -margin, x1 = f.width + margin;
-    std::vector<int> mid(size_t(x1 - x0) * 6);
-    for (int y = fromRow; y < toRow; ++y) {
-        uint8_t* H = half[0].at(0, y);
-        uint8_t* V = half[1].at(0, y);
-        uint8_t* C = half[2].at(0, y);
-        const uint8_t* r[6];
-        for (int k = 0; k < 6; ++k) r[k] = f.at(0, y - 2 + k);
-        const uint8_t* row = f.at(0, y);
-        for (int x = x0; x < x1; ++x) {
-            const int b1 = row[x - 2] - 5 * row[x - 1] + 20 * row[x] + 20 * row[x + 1] - 5 * row[x + 2] + row[x + 3];
-            H[x] = clip1((b1 + 16) >> 5);
-            const int h1 = r[0][x] - 5 * r[1][x] + 20 * r[2][x] + 20 * r[3][x] - 5 * r[4][x] + r[5][x];
-            V[x] = clip1((h1 + 16) >> 5);
-            int b[6];
-            for (int k = 0; k < 6; ++k) b[k] = r[k][x - 2] - 5 * r[k][x - 1] + 20 * r[k][x] + 20 * r[k][x + 1] - 5 * r[k][x + 2] + r[k][x + 3];
-            const int j1 = b[0] - 5 * b[1] + 20 * b[2] + 20 * b[3] - 5 * b[4] + b[5];
-            C[x] = clip1((j1 + 512) >> 10);
-        }
-    }
+    std::vector<int16_t> scratch(size_t(x1 - x0) + 16);
+    for (int y = fromRow; y < toRow; ++y) kernels.halfRow(f.at(0, y), f.stride, x0, x1, scratch.data(), half[0].at(0, y), half[1].at(0, y), half[2].at(0, y));
 }
 
 void lumaMc(uint8_t* dst, int ds, const Plane& full, const Plane* half, int x, int y, int mvx, int mvy, int w, int h) {
@@ -520,8 +698,7 @@ void lumaMc(uint8_t* dst, int ds, const Plane& full, const Plane* half, int x, i
     if (!b) {
         for (int r = 0; r < h; ++r) std::memcpy(dst + r * ds, a + r * as, size_t(w));
     } else {
-        for (int r = 0; r < h; ++r)
-            for (int c = 0; c < w; ++c) dst[r * ds + c] = uint8_t((a[r * as + c] + b[r * bs + c] + 1) >> 1);
+        kernels.average(dst, ds, a, as, b, bs, w, h);
     }
 }
 

@@ -225,6 +225,25 @@ struct QuantTables {
 extern QuantTables quantTables;
 void buildQuantTables();
 
+using PixelMetric = int (*)(const uint8_t* a, int as, const uint8_t* b, int bs);
+
+struct Kernels {
+    PixelMetric sad[5] = {};
+    PixelMetric satd[5] = {};
+    PixelMetric sa8d = nullptr;
+    PixelMetric ssd[3] = {};
+    void (*average)(uint8_t* dst, int ds, const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) = nullptr;
+    void (*halfRow)(const uint8_t* row, int stride, int x0, int x1, int16_t* scratch, uint8_t* h, uint8_t* v, uint8_t* c) = nullptr;
+    int (*quant)(int16_t* levels, const int16_t* coef, const int32_t* mf, int bias, int shift, int count) = nullptr;
+};
+
+extern Kernels kernels;
+void initKernels();
+void initKernelsNeon(Kernels& k);
+void initKernelsX86(Kernels& k);
+void scalarKernels(Kernels& k);
+
+int sizeIndex(int w, int h);
 int sad(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h);
 int satd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h);
 int sa8d(const uint8_t* a, int as, const uint8_t* b, int bs);

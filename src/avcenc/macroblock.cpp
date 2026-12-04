@@ -71,31 +71,13 @@ void skipMv(const MbContext& ctx, const MbState& cur, int& px, int& py) {
 }
 
 int quantize4x4(int16_t* levels, const int16_t* coef, int qp, bool intra, int) {
-    const int m = qp % 6, shift = 15 + qp / 6;
-    const int bias = (intra ? 11 : 5) << (shift - 5);
-    const int32_t* mf = quantTables.mf4[m];
-    int nz = 0;
-    for (int i = 0; i < 16; ++i) {
-        const int c = coef[i];
-        const int a = ((c < 0 ? -c : c) * mf[i] + bias) >> shift;
-        levels[i] = int16_t(c < 0 ? -a : a);
-        nz |= a;
-    }
-    return nz != 0;
+    const int shift = 15 + qp / 6;
+    return kernels.quant(levels, coef, quantTables.mf4[qp % 6], (intra ? 11 : 5) << (shift - 5), shift, 16);
 }
 
 int quantize8x8(int16_t* levels, const int16_t* coef, int qp, bool intra) {
-    const int m = qp % 6, shift = 16 + qp / 6;
-    const int bias = (intra ? 11 : 5) << (shift - 5);
-    const int32_t* mf = quantTables.mf8[m];
-    int nz = 0;
-    for (int i = 0; i < 64; ++i) {
-        const int c = coef[i];
-        const int a = ((c < 0 ? -c : c) * mf[i] + bias) >> shift;
-        levels[i] = int16_t(c < 0 ? -a : a);
-        nz |= a;
-    }
-    return nz != 0;
+    const int shift = 16 + qp / 6;
+    return kernels.quant(levels, coef, quantTables.mf8[qp % 6], (intra ? 11 : 5) << (shift - 5), shift, 64);
 }
 
 void dequant4x4(int32_t* d, const int16_t* levels, int qp) {

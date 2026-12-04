@@ -40,7 +40,6 @@ void Source::make(int mbWidth, int mbHeight) {
 
 namespace {
 
-constexpr int kVerticalRange = 48;
 
 double qscaleOf(double qp) { return 0.85 * std::pow(2.0, (qp - 12.0) / 6.0); }
 
@@ -101,6 +100,7 @@ struct RateControl {
     bool allIntra = false;
     int qpMin = 4;
     int lastP = -1;
+    int committedP = -1;
     int lastI = -1;
     int64_t underflows = 0;
     double lowestFill = 0;
@@ -185,6 +185,7 @@ struct RateControl {
         committedBits += bits;
         committedTime += f.duration;
         model[f.intra ? 1 : 0].add(qscaleOf(qp), f.cplx, std::max(bits - overhead, bits * 0.1));
+        if (!f.intra) committedP = int(std::lround(qp));
     }
 };
 
@@ -486,7 +487,7 @@ void Encoder::Impl::encodeFrame(FrameJob& job, MbEncoder& mb) {
         f.publish(last ? 0x7FFFFFFF : halfTo);
     };
     for (int mby = 0; mby < mbHeight; ++mby) {
-        if (job.ref) job.ref->waitRows(16 * mby + kVerticalRange + 20);
+        if (job.ref) job.ref->waitRows(16 * mby + params.vmvLimit + 20);
         for (int mbx = 0; mbx < mbWidth; ++mbx) {
             const int mbQp = job.qpOffsets.empty() ? rowQp : std::clamp(rowQp + job.qpOffsets[size_t(mby) * size_t(mbWidth) + size_t(mbx)], 0, 51);
             mb.encode(job, mbx, mby, mbQp, cabac, slice, k);
@@ -667,18 +668,21 @@ bool Encoder::open(const Config& config, std::string* error) {
     if (config.width < 16 || config.height < 16 || config.width % 2 || config.height % 2 || config.width > 8192 || config.height > 8192)
         return fail("the H.264 encoder needs an even size from 16x16 to 8192x8192");
     static std::once_flag tables;
-    std::call_once(tables, buildQuantTables);
+    std::call_once(tables, [] {
+        buildQuantTables();
+        initKernels();
+    });
     Impl& e = *impl;
     e.config = config;
     e.mbWidth = (config.width + 15) / 16;
     e.mbHeight = (config.height + 15) / 16;
     e.params.mbWidth = e.mbWidth;
     e.params.mbHeight = e.mbHeight;
-    e.params.vmvLimit = kVerticalRange;
     e.writeHeaders();
     const int64_t pixels = int64_t(e.mbWidth) * e.mbHeight * 256;
-    const int rowLimit = std::max(1, (e.mbHeight * 16) / (kVerticalRange + 36));
+    const int rowLimit = std::max(1, (e.mbHeight * 16) / 60);
     e.threads = std::clamp(config.threads, 1, std::min(pixels > 2500000 ? 8 : 16, rowLimit));
+    e.params.vmvLimit = e.threads > 4 ? 24 : 48;
     const double fps = config.fps > 0 ? config.fps : 30;
     e.depth = std::clamp(int(std::lround(fps)), 4, 40);
     if (pixels > 2500000) e.depth = std::min(e.depth, 16);

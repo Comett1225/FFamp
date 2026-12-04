@@ -105,6 +105,20 @@ struct Mv {
     int y = 0;
 };
 
+void copyCoeffs(MbCoeffs& d, const MbCoeffs& s, const MbState& m) {
+    if (m.skip) return;
+    if (m.kind == MbI16x16) std::memcpy(d.lumaDc, s.lumaDc, sizeof(d.lumaDc));
+    if (m.cbp & 15) {
+        if (m.transform8) std::memcpy(d.luma8, s.luma8, sizeof(d.luma8));
+        else std::memcpy(d.luma, s.luma, sizeof(d.luma));
+    }
+    if (m.cbp >> 4) {
+        std::memcpy(d.chromaDc, s.chromaDc, sizeof(d.chromaDc));
+        std::memcpy(d.chromaAc, s.chromaAc, sizeof(d.chromaAc));
+    }
+    if (!m.intra) std::memcpy(d.mvd, s.mvd, sizeof(d.mvd));
+}
+
 struct Snapshot {
     uint8_t luma[256];
     uint8_t chroma[2][64];
@@ -162,6 +176,7 @@ struct MbEncoder::Work {
     bool skipIsFree(Mv mv);
     void finish();
     void decide();
+    void intraCandidates(int bestInter);
 };
 
 MbEncoder::MbEncoder(const Params& params, int speed) : w(new Work) {
@@ -220,7 +235,7 @@ void MbEncoder::Work::save(Snapshot& s) const {
     for (int p = 0; p < 2; ++p)
         for (int r = 0; r < 8; ++r) std::memcpy(s.chroma[p] + r * 8, dstC[p] + r * dcs, 8);
     s.state = *m;
-    s.coeffs = *k;
+    copyCoeffs(s.coeffs, *k, *m);
 }
 
 void MbEncoder::Work::restore(const Snapshot& s) {
@@ -228,7 +243,7 @@ void MbEncoder::Work::restore(const Snapshot& s) {
     for (int p = 0; p < 2; ++p)
         for (int r = 0; r < 8; ++r) std::memcpy(dstC[p] + r * dcs, s.chroma[p] + r * 8, 8);
     *m = s.state;
-    *k = s.coeffs;
+    copyCoeffs(*k, s.coeffs, s.state);
 }
 
 void MbEncoder::Work::resetState(int kind, bool intra) {
@@ -240,7 +255,6 @@ void MbEncoder::Work::resetState(int kind, bool intra) {
     for (int i = 0; i < 16; ++i) m->intraModes[i] = 2;
     for (int i = 0; i < 4; ++i) m->ref[i] = intra ? -1 : 0;
     (void)keep;
-    std::memset(k, 0, sizeof(*k));
 }
 
 void MbEncoder::Work::finish() {
@@ -493,8 +507,9 @@ int MbEncoder::Work::encodeIntra4x4() {
         intra4x4Predict(d, ds, e.top, e.left, e.topLeft, bestMode, a);
         int16_t coef[16], lev[16];
         forward4x4(coef, s, ss, d, ds);
-        if (quantize4x4(lev, coef, qp, true, 0)) {
-            zigzag4(k->luma[b], lev);
+        const int coded = quantize4x4(lev, coef, qp, true, 0);
+        zigzag4(k->luma[b], lev);
+        if (coded) {
             m->nz[raster] = 1;
             cbp |= 1 << (b >> 2);
             int32_t dq[16];
@@ -705,9 +720,9 @@ void MbEncoder::Work::encodeInter(int kind, const Mv* mvs, bool t8) {
                 const int b = b8 * 4 + s;
                 bool any = false;
                 for (int i = 0; i < 16; ++i) any |= lev4[b][i] != 0;
+                zigzag4(k->luma[b], lev4[b]);
                 if (!any) continue;
                 cbp |= 1 << b8;
-                zigzag4(k->luma[b], lev4[b]);
                 m->nz[(blockY[b] >> 2) * 4 + (blockX[b] >> 2)] = 1;
                 int32_t dq[16];
                 dequant4x4(dq, lev4[b], qp);
@@ -756,6 +771,41 @@ bool MbEncoder::Work::skipIsFree(Mv mv) {
             if (((std::abs(t[i]) * mf + (5 << (shift - 5))) >> shift) != 0) return false;
     }
     return true;
+}
+
+void MbEncoder::Work::intraCandidates(int bestInter) {
+    const bool pSlice = job->pSlice;
+    int mode16 = 2;
+    const int c16 = intra16Cost(mode16);
+    if (pSlice && speed > 0 && c16 >= bestInter * 2) return;
+    struct Option {
+        int cost;
+        int kind;
+    };
+    Option options[3];
+    int count = 0;
+    options[count++] = {c16, MbI16x16};
+    static thread_local Snapshot snap8, snap4;
+    const bool nxn = !pSlice || speed == 0 || c16 < bestInter * 3 / 2;
+    if (nxn) {
+        if (params.transform8) {
+            options[count++] = {encodeIntra8x8(), MbI8x8};
+            save(snap8);
+        }
+        if (speed < 2 || !params.transform8 || options[count - 1].cost > c16) {
+            options[count++] = {encodeIntra4x4(), MbI4x4};
+            save(snap4);
+        }
+    }
+    std::sort(options, options + count, [](const Option& a, const Option& b) { return a.cost < b.cost; });
+    const int tries = speed == 0 ? count : speed == 1 ? std::min(count, 2) : 1;
+    for (int i = 0; i < tries; ++i) {
+        const Option& o = options[i];
+        if (pSlice && speed > 0 && o.cost >= bestInter + bestInter / 4) break;
+        if (o.kind == MbI16x16) encodeIntra16(mode16);
+        else restore(o.kind == MbI8x8 ? snap8 : snap4);
+        keepIfBetter();
+    }
 }
 
 void MbEncoder::Work::decide() {
@@ -858,20 +908,7 @@ void MbEncoder::Work::decide() {
             encodeSkip(skip);
             keepIfBetter();
         }
-        int mode16 = 2;
-        const int cost16i = intra16Cost(mode16);
-        if (cost16i < bestInter * 2) {
-            encodeIntra16(mode16);
-            keepIfBetter();
-            if (cost16i < bestInter * 3 / 2 || speed == 0) {
-                encodeIntra4x4();
-                keepIfBetter();
-                if (params.transform8) {
-                    encodeIntra8x8();
-                    keepIfBetter();
-                }
-            }
-        }
+        intraCandidates(bestInter);
         restore(best);
         if (m->kind == MbPL016x16 && m->cbp == 0 && m->mv[0][0] == skip.x && m->mv[0][1] == skip.y) {
             m->kind = MbPSkip;
@@ -882,16 +919,7 @@ void MbEncoder::Work::decide() {
         finish();
         return;
     }
-    int mode16 = 2;
-    intra16Cost(mode16);
-    encodeIntra16(mode16);
-    keepIfBetter();
-    encodeIntra4x4();
-    keepIfBetter();
-    if (params.transform8) {
-        encodeIntra8x8();
-        keepIfBetter();
-    }
+    intraCandidates(kMaxCost);
     restore(best);
     finish();
 }

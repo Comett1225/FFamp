@@ -13,7 +13,8 @@ DNxHD), and on computers as the experimental media reader (Settings > Playback >
 - Matroska and WebM writer with a seek index in front, codec delay and end trimming for audio.
 - H.264 and HEVC decoding through VideoToolbox, frames stay on the GPU (IOSurface, Metal-ready).
 - Frame-exact seeking to any frame.
-- H.264 and HEVC encoding through VideoToolbox, AAC through AudioToolbox, Opus through libopus when it is installed.
+- H.264 and HEVC encoding through VideoToolbox, AAC through AudioToolbox, Opus through libopus when it is installed. HEVC export
+  needs a system encoder (VideoToolbox, Media Foundation); FFamp has no software HEVC encoder.
 - FFamp's own H.264 software encoder (`src/avcenc`, written from ITU-T H.264, `docs/H264_ENCODER.md`): High profile, CABAC, frame
   threads, NEON and SSE2/AVX2; used where no system encoder is available and for `--software`.
 - VC-1 (Windows Media Video 9: `WMV3` with Complex profile and its X8 intra pictures, `WVC1`, `WMVA`) through FFamp's own software
@@ -26,7 +27,7 @@ DNxHD), and on computers as the experimental media reader (Settings > Playback >
   layouts FFmpeg writes.
 - AVI as FFmpeg reads it (OpenDML over 4 GB, idx1, no or broken index, odd chunks and JUNK, DV type-1 with its sound, avc1 H.264,
   ADTS AAC); raw video (RGB, palettes, YUV layouts) and Cinepak through FFamp's own decoders, based on FFmpeg's.
-- `ffamp`, a command-line tool: `probe`, `decode`, `frames`, `bench`, `encode`, `transcode`, `remux`.
+- `ffamp`, a command-line tool: `probe`, `decode`, `frames`, `bench`, `encode`, `transcode`, `remux`, `encoders`.
 - File tools (`docs/TOOLS.md`): `compress`, `trim`, `extract-audio`, `reverse`, `gif-video`, `merge`, `strip-audio`, `rewrap`, with progress
   lines and a clean stop; `docs/YTDLP.md` describes the downloader without FFmpeg.
 

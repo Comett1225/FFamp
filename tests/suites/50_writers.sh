@@ -210,7 +210,7 @@ check "FLAC in MP4 has 28800 frames in AVFoundation" av_frames $WO/flac.mp4 2880
 check "Opus in MP4 opens in AVFoundation" av_opens $WO/opus.mp4
 check "ProRes with PCM in MOV opens in AVFoundation with 9000 sound frames" av_frames $WO/prores_pcm.mov 9000
 check "HEVC with ALAC in MOV opens in AVFoundation" av_opens $WO/hevc_alac.mov
-$A transcode fixtures/video/h264_270p.mp4 $WO/transcode.mov --codec hevc --bitrate 1000000 2> /dev/null
+$A transcode fixtures/video/h264_270p.mp4 $WO/transcode.mov --codec ${HEVC:-h264} --bitrate 1000000 2> /dev/null
 check "transcode into MOV opens in AVFoundation" av_opens $WO/transcode.mov
 have_ffmpeg && check "transcode into MOV is clean in FFmpeg" clean $WO/transcode.mov
 for f in h264_270p.mp4 hevc_270p.mp4; do

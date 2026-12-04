@@ -61,9 +61,13 @@ else
 fi
 tool compress $FX/clip.mp4 $T/double.mp4 --size 320x180 --fps 60 --bitrate 400000
 check "compress to 60 fps repeats frames, sound copied" judged compress $FX/clip.mp4 $T/double.mp4 320 180 60 0 0 400000 copy
-tool compress $FX/clip.mp4 $T/hevc.mp4 --size 160x90 --fps 30 --bitrate 150000 --codec hevc --audio none
-check "compress to HEVC without sound" judged compress $FX/clip.mp4 $T/hevc.mp4 160 90 30 0 0 150000 none
-check "HEVC file opens in AVFoundation" opens $T/hevc.mp4
+if [ -n "$HEVC" ]; then
+    tool compress $FX/clip.mp4 $T/hevc.mp4 --size 160x90 --fps 30 --bitrate 150000 --codec hevc --audio none
+    check "compress to HEVC without sound" judged compress $FX/clip.mp4 $T/hevc.mp4 160 90 30 0 0 150000 none
+    check "HEVC file opens in AVFoundation" opens $T/hevc.mp4
+else
+    check "compress to HEVC where the system has no HEVC encoder fails cleanly and leaves no file" eval "fails_saying 'this system has no HEVC encoder' $A compress $FX/clip.mp4 $T/hevc.mp4 --size 160x90 --codec hevc --audio none && [ ! -e $T/hevc.mp4 ] && [ ! -e $T/hevc.mp4.part ]"
+fi
 tool compress $FX/clip.mp4 $T/vp9.webm --end 2 --size 160x90 --fps 30 --bitrate 150000 --codec vp9 --audio none
 check "compress to VP9 in WebM" judged compress $FX/clip.mp4 $T/vp9.webm 160 90 30 0 2 150000 none 0.6
 tool compress $FX/clip.mp4 $T/av1.mp4 --end 2 --size 160x90 --fps 30 --bitrate 150000 --codec av1 --audio aac
@@ -233,7 +237,7 @@ check "cut-off and scrambled inputs give an error or a file, never a crash (56 r
 have_ffmpeg || { skip "tools against the app's FFmpeg command lines"; return 0; }
 clean_timed() { [ -z "$("$FFPROBE" -v error "$1" 2>&1)" ] && [ -z "$("$FFMPEG" -nostdin -v error -i "$1" -fps_mode passthrough -f null - 2>&1)" ]; }
 echo "== tools: against what the app's FFmpeg command lines produce"
-for f in trim_mid.mp4 trim_tail.mp4 trim.mkv trim.webm trim_ts.mp4 copy.m4a sound.m4a sound.mp3 named.opus small.mp4 double.mp4 hevc.mp4 vp9.webm av1.mp4 from10.mp4 steady.mp4 back.mp4 back_part.mp4 back_vfr.mp4 \
+for f in trim_mid.mp4 trim_tail.mp4 trim.mkv trim.webm trim_ts.mp4 copy.m4a sound.m4a sound.mp3 named.opus small.mp4 double.mp4 ${HEVC:+hevc.mp4} vp9.webm av1.mp4 from10.mp4 steady.mp4 back.mp4 back_part.mp4 back_vfr.mp4 \
     opaque.mp4 alpha.mp4 alpha-mask.mp4 woven.mp4 woven-mask.mp4 partial.mp4 partial-mask.mp4 ntsc.mp4 late_copy.mp4 late_aac.mp4 trim_sound.m4a merged.mp4 merged.webm auto_mixed.mp4 auto_other.mkv silent.mp4 from_ts.mp4 delay.mkv delay.mp4 \
     avc3_cut.mp4 hev1_cut.mp4 hev1_cut.mkv avc3_silent.mp4 hev1_joined.mp4 cut_avi_mpeg4_mp3.mp4 cut_avi_asp_ac3.mp4 cut_avi_mpeg2_mp2.mp4 cut_mjpeg.mp4 cut_mpeg2.mp4 \
     kept_avi_mpeg4_mp3.mp4 kept_avi_mpeg4_mp3.mkv kept_avi_asp_ac3.mp4 kept_avi_asp_ac3.mkv kept_avi_mpeg2_mp2.mp4 kept_avi_mpeg2_mp2.mkv kept_ac3_stereo.mp4 kept_ac3_stereo.mkv \

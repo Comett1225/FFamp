@@ -182,6 +182,21 @@ struct VideoEncoder::Impl {
     }
 };
 
+bool systemVideoEncoder(bool hevc) {
+    CFArrayRef list = nullptr;
+    if (VTCopyVideoEncoderList(nullptr, &list) != noErr || !list) return false;
+    const int32_t wanted = hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264;
+    bool found = false;
+    for (CFIndex i = 0; i < CFArrayGetCount(list) && !found; ++i) {
+        auto entry = static_cast<CFDictionaryRef>(CFArrayGetValueAtIndex(list, i));
+        auto type = static_cast<CFNumberRef>(CFDictionaryGetValue(entry, kVTVideoEncoderList_CodecType));
+        int32_t codec = 0;
+        found = type && CFNumberGetValue(type, kCFNumberSInt32Type, &codec) && codec == wanted;
+    }
+    CFRelease(list);
+    return found;
+}
+
 VideoEncoder::VideoEncoder() : impl(new Impl) {}
 VideoEncoder::~VideoEncoder() = default;
 
@@ -206,10 +221,8 @@ std::unique_ptr<VideoEncoder> VideoEncoder::open(const EncodeSpec& spec, std::st
     if (!e.spec.hevc && e.spec.codec != fourcc("avc1")) return fail("video codec not supported by this encoder");
     auto software = [&]() -> std::unique_ptr<VideoEncoder> {
         std::string problem;
-        if (e.spec.hevc) e.soft = openX265(e.spec, &problem);
-        else e.soft = openOwnH264(e.spec, &problem);
-        if (!e.soft && !e.spec.hevc) e.soft = openX264(e.spec, &problem);
-        if (!e.soft) return fail(spec.software ? "no software encoder for this codec" : "the system video encoder is not available for this size or codec");
+        if (!e.spec.hevc) e.soft = openOwnH264(e.spec, &problem);
+        if (!e.soft) return fail(spec.software ? "no software encoder for this codec" : e.spec.hevc && !systemVideoEncoder(true) ? "this system has no HEVC encoder" : "the system video encoder is not available for this size or codec");
         e.backend = e.soft->name();
         e.config = e.soft->config();
         return std::move(encoder);

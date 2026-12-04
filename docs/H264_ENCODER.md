@@ -1,7 +1,7 @@
 # FFamp's own H.264 encoder
 
-`src/avcenc/` is an H.264 (AVC) software encoder written for FFamp from Recommendation ITU-T H.264 (V16, 06/2026). It replaces
-x264 wherever FFamp needs a software H.264 encoder, so that FFamp and AbsentMotion can ship under Apache-2.0. No code from x264,
+`src/avcenc/` is an H.264 (AVC) software encoder written for FFamp from Recommendation ITU-T H.264 (V16, 06/2026). It is
+FFamp's only software H.264 encoder, so that FFamp and AbsentMotion can ship under Apache-2.0. No code from x264,
 FFmpeg, OpenH264, the JM reference software or any other codec project was read, copied or ported; ffmpeg and ffprobe are used only
 as black-box judges in the tests.
 
@@ -10,8 +10,7 @@ as black-box judges in the tests.
 `VideoEncoder::open` (`src/desktop/video_encode.cpp` on Windows and Linux, `src/mac/vt_encode.cpp` on the Mac) tries, for H.264:
 
 1. the system encoder (Media Foundation, VideoToolbox; VA-API where a build has it), unless `EncodeSpec::software` is set;
-2. `openOwnH264` (this encoder, backend name `ffamp-h264`);
-3. `openX264`, only while a build still finds x264.
+2. `openOwnH264` (this encoder, backend name `ffamp-h264`).
 
 `encoders()` lists it as `h264_ffamp` (software) on every desktop system, behind the system encoder. `ffamp encode --software` and
 `ffamp transcode --software` choose it directly.

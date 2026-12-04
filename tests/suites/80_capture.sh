@@ -100,7 +100,7 @@ fi
 echo "== capture: frame writer, no FFmpeg needed"
 for layout in rgba bgra rgb24; do
     $C pattern $O/cap_in.raw 640 360 30 $layout
-    for codec in h264 hevc; do
+    for codec in h264 $HEVC; do
         check "frames-in writes $layout as $codec" cap_quiet $A frames-in $O/cap_w.mp4 --size 640x360 --fps 30 --format $layout --codec $codec --in $O/cap_in.raw
         $A frames-out $O/cap_w.mp4 --format rgba > $O/cap_a.raw
         check "$layout through $codec comes back close to what went in" $C recolour $O/cap_in.raw $O/cap_a.raw $layout 40
@@ -130,7 +130,7 @@ check "frames-in with 29.97 fps as a decimal" cap_quiet $A frames-in $O/cap_w.mp
 check "29.97 fps is stored as 30000/1001" cap_info $O/cap_w.mp4 "frames 30 rate 29.970030 length 1.001000"
 check "frames-in stops at the limit" cap_quiet $A frames-in $O/cap_w.mp4 --size 320x180 --fps 30 --limit 0.5 --in $O/cap_in.raw
 check "the limit keeps 15 frames" cap_info $O/cap_w.mp4 "frames 15 "
-check "frames-in to Matroska" cap_quiet $A frames-in $O/cap_w.mkv --size 320x180 --fps 30 --codec hevc --in $O/cap_in.raw
+check "frames-in to Matroska" cap_quiet $A frames-in $O/cap_w.mkv --size 320x180 --fps 30 --codec ${HEVC:-h264} --in $O/cap_in.raw
 check "the Matroska file reads back with 30 frames" cap_info $O/cap_w.mkv "frames 30 "
 
 check "frames-in copies AAC sound from another file" cap_quiet $A frames-in $O/cap_w.mp4 --size 320x180 --fps 30 --audio-from fixtures/audio/aac_stereo_44k.m4a --in $O/cap_in.raw
@@ -183,8 +183,10 @@ PY
     check "H.264 at the default bitrate is at least as good as mpeg4 -q:v 2 (test card)" cap_beats_mpeg4 "testsrc2=size=1280x720:rate=30" h264
     check "H.264 at the default bitrate is at least as good as mpeg4 -q:v 2 (fractal zoom)" cap_beats_mpeg4 "mandelbrot=size=1280x720:rate=30" h264
     check "H.264 at the default bitrate is at least as good as mpeg4 -q:v 2 (grainy bars)" cap_beats_mpeg4 "smptehdbars=size=1280x720:rate=30,noise=alls=25:allf=t+u,gblur=sigma=1.2" h264
-    check "HEVC at the default bitrate is at least as good as mpeg4 -q:v 2 (fractal zoom)" cap_beats_mpeg4 "mandelbrot=size=1280x720:rate=30" hevc
-    check "HEVC at the default bitrate is at least as good as mpeg4 -q:v 2 (grainy bars)" cap_beats_mpeg4 "smptehdbars=size=1280x720:rate=30,noise=alls=25:allf=t+u,gblur=sigma=1.2" hevc
+    if [ -n "$HEVC" ]; then
+        check "HEVC at the default bitrate is at least as good as mpeg4 -q:v 2 (fractal zoom)" cap_beats_mpeg4 "mandelbrot=size=1280x720:rate=30" hevc
+        check "HEVC at the default bitrate is at least as good as mpeg4 -q:v 2 (grainy bars)" cap_beats_mpeg4 "smptehdbars=size=1280x720:rate=30,noise=alls=25:allf=t+u,gblur=sigma=1.2" hevc
+    fi
 else
     skip "frame writer against FFmpeg's reader and against mpeg4 -q:v 2"
 fi

@@ -69,12 +69,6 @@ ninja -C out install >/dev/null
 fetch https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.bz2 9223ce06e6172ad41357ed23b3b00f036e03794b86b0e20ea9ccb3f648b8955d svtav1 SVT-AV1-v4.3.0.tar.bz2
 with_cmake -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DSVT_AV1_LTO=OFF
 
-fetch https://downloads.xvid.com/downloads/xvidcore-1.3.7.tar.bz2 aeeaae952d4db395249839a3bd03841d6844843f5a4f84c271ff88f7aa1acff7 xvid xvidcore-1.3.7.tar.bz2
-cd build/generic
-./configure --prefix="$PREFIX" --libdir="$PREFIX/lib" >/dev/null
-make -j"$JOBS" >/dev/null
-make install >/dev/null
-
 fetch https://github.com/strukturag/libde265/archive/refs/tags/v1.1.3.tar.gz 189baa08fd6d2dd34db099de411bd6b2e6bd5eb88e81236a3d0fa3826b9715c4 de265 libde265-v1.1.3.tar.gz
 with_cmake -DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF
 
@@ -84,30 +78,15 @@ with_configure --disable-amrnb-encoder --disable-examples
 fetch https://downloads.sourceforge.net/project/opencore-amr/vo-aacenc/vo-aacenc-0.1.3.tar.gz e51a7477a359f18df7c4f82d195dab4e14e7414cbd48cf79cc195fc446850f36 voaac vo-aacenc-0.1.3.tar.gz
 with_configure
 
-fetch https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2 6eeb82934e69fd51e043bd8c5b0d152839638d1ce7aa4eea65a3fedcf83ff224 x264 x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2
-./configure --prefix="$PREFIX" --libdir="$PREFIX/lib" --enable-static --enable-pic --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420 \
-    --disable-lavf --disable-swscale --disable-ffms --disable-gpac --disable-lsmash >/dev/null
-make -j"$JOBS" >/dev/null
-make install >/dev/null
-
-fetch https://download.videolan.org/pub/videolan/x265/x265_4.2.tar.gz 40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210 x265 x265_4.2.tar.gz
-SOURCE=source with_cmake -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON -DHIGH_BIT_DEPTH=OFF -DENABLE_LIBNUMA=OFF -DENABLE_HDR10_PLUS=OFF
-
 fetch https://github.com/intel/libva/releases/download/2.22.0/libva-2.22.0.tar.bz2 e3da2250654c8d52b3f59f8cb3f3d8e7fb1a2ee64378dbc400fbc5663de7edb8 libva libva-2.22.0.tar.bz2
 mkdir -p "$PREFIX/include/va"
 cp va/*.h va/drm/va_drm.h "$PREFIX/include/va/"
 sed -e 's/@VA_API_MAJOR_VERSION@/1/' -e 's/@VA_API_MINOR_VERSION@/22/' -e 's/@VA_API_MICRO_VERSION@/0/' -e 's/@VA_API_VERSION@/1.22.0/' va/va_version.h.in > "$PREFIX/include/va/va_version.h"
 
-fetch https://download.videolan.org/contrib/libmpeg2/libmpeg2-0.5.1.tar.gz dee22e893cb5fc2b2b6ebd60b88478ab8556cb3b93f9a0d7ce8f3b61851871d4 mpeg2 libmpeg2-0.5.1.tar.gz
-./configure --prefix="$PREFIX" --libdir="$PREFIX/lib" --disable-shared --enable-static --with-pic --disable-sdl --without-x >/dev/null
-make -C libmpeg2 -j"$JOBS" >/dev/null
-make -C libmpeg2 install >/dev/null
-make -C include install >/dev/null
-
 fetch https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f jpeg libjpeg-turbo-3.2.1.tar.gz
 with_cmake -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_TURBOJPEG=OFF -DWITH_TOOLS=OFF -DWITH_TESTS=OFF
 
-for lib in opus ogg vorbis mp3lame mpg123 oapv vpx dav1d SvtAv1Enc xvidcore de265 opencore-amrnb opencore-amrwb vo-aacenc x264 x265 mpeg2 jpeg; do
+for lib in opus ogg vorbis mp3lame mpg123 oapv vpx dav1d SvtAv1Enc de265 opencore-amrnb opencore-amrwb vo-aacenc jpeg; do
     file="$PREFIX/lib/lib$lib.a"
     [ -f "$file" ] || { echo "missing $file" >&2; exit 1; }
     printf '%s %s bytes\n' "lib$lib.a" "$(stat -c %s "$file")"

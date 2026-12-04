@@ -59,9 +59,13 @@ Not verified against another decoder because no encoder at hand makes them: 4:4:
 
 ## Speed
 
-1920x1080, 300 frames, 15 Mbit/s with B-pictures, `ffamp bench --mode sync`, Apple M-series Mac:
+1920x1080, 300 frames, 15 Mbit/s with B-pictures, `ffamp bench --mode sync`. Apple M-series Mac against VideoToolbox, and
+an x86-64 Linux PC (WSL, GCC) against the libmpeg2 0.5.1 static library FFamp linked before (with its SSE2 IDCT and motion
+compensation):
 
-| stream | VideoToolbox fps | FFamp fps |
-|---|---|---|
-| 1080p MPEG-2 | 661 | 576 |
-| 1080i MPEG-2, field motion | 659 | 565 |
+| stream | Mac VideoToolbox | Mac FFamp | x86-64 libmpeg2 | x86-64 FFamp |
+|---|---|---|---|---|
+| 1080p MPEG-2 | 661 | 670 | 1069 | 403 |
+| 1080i MPEG-2, field motion | 659 | 643 | 1002 | 402 |
+
+FFamp's decoder is plain C++; libmpeg2's x86 assembly is about 2.6 times faster there, both far above real time.

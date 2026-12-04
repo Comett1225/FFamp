@@ -99,12 +99,16 @@ interlaced + matrix, interlaced + quarter-sample (packed), GMC + interlaced + ma
 
 ## Speed
 
-`ffamp bench <file> --mode sync`, 300 frames, Apple M-series Mac (arm64), against the Homebrew Xvid 1.3 build (which has
-no ARM assembly):
+`ffamp bench <file> --mode sync`, 300 frames. Apple M-series Mac (arm64) against the Homebrew Xvid 1.3 build (no ARM
+assembly), and an x86-64 Linux PC (WSL, GCC) against the Xvid 1.3 static library FFamp linked before (with its x86
+assembly). The new decoder is plain C++ without hand-written SIMD.
 
-| file | Xvid fps | FFamp fps |
-|---|---|---|
-| 1280x720 ASP (FFmpeg, B-frames, 4 Mbit/s) | 1050 | 1583 |
-| 1920x1080 ASP (FFmpeg, B-frames, 8 Mbit/s) | 428 | 674 |
-| 1920x1080 ASP, quarter-sample + 4MV | 368 | 384 |
-| 1920x1080 Xvid encode (B-frames, q4) | 230 | 405 |
+| file | Mac Xvid | Mac FFamp | x86-64 Xvid | x86-64 FFamp |
+|---|---|---|---|---|
+| 1280x720 ASP (FFmpeg, B-frames, 4 Mbit/s) | 1050 | 1554 | 1973 | 1096 |
+| 1920x1080 ASP (FFmpeg, B-frames, 8 Mbit/s) | 428 | 720 | 595 | 466 |
+| 1920x1080 ASP, quarter-sample + 4MV | 368 | 400 | 492 | 251 |
+| 1920x1080 Xvid encode (B-frames, q4) | 230 | 354 to 405 | 366 | 260 |
+
+Runs vary by about 10 % (other work on the machines). Every case is many times real time. On x86-64 Xvid's assembly keeps it 1.3 to 2 times ahead; NEON/SSE versions of the
+quarter-sample filter, the IDCT and the averaging loops are the obvious next step if it ever matters.

@@ -332,11 +332,6 @@ int encode(const Args& args) {
     return 0;
 }
 
-int listEncoders(const Args&) {
-    for (const EncoderInfo& e : encoders()) printf("%s %s %s\n", e.name.c_str(), fourccText(e.codec).c_str(), e.hardware ? "hardware" : "software");
-    return 0;
-}
-
 int transcode(const Args& args) {
     if (args.plain.size() < 2) return fail("transcode needs an input and an output file");
     std::string error;
@@ -503,7 +498,6 @@ Register decodeCommand("decode", decode);
 Register framesCommand("frames", frames);
 Register benchCommand("bench", bench);
 Register encodeCommand("encode", encode);
-Register encodersCommand("encoders", listEncoders);
 Register transcodeCommand("transcode", transcode);
 Register remuxCommand("remux", remux);
 

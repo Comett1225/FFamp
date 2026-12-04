@@ -32,7 +32,7 @@ def run(cmd, env=None):
 
 def listed(env=None):
     out = run([AMEDIA, "encoders"], env).stdout.decode()
-    return {w[0]: w[2] for w in (line.split() for line in out.splitlines()) if len(w) == 3}
+    return {w[0]: w[-1] for w in (line.split() for line in out.splitlines()) if len(w) >= 3}
 
 
 def clip(name, size, frames):

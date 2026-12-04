@@ -7,16 +7,42 @@
 namespace absent::mpv {
 
 void Vlc::build(const char* const* codes, const int* values, int count) {
-    bits = 0;
-    for (int i = 0; i < count; ++i) bits = std::max(bits, int(strlen(codes[i])));
-    table.assign(size_t(1) << bits, 0);
+    int longest = 0;
+    for (int i = 0; i < count; ++i) longest = std::max(longest, int(strlen(codes[i])));
+    head = std::min(longest, 10);
+    table.assign(size_t(1) << head, 0);
+    std::vector<int> extra(size_t(1) << head, 0);
+    std::vector<uint32_t> bits(static_cast<size_t>(count));
     for (int i = 0; i < count; ++i) {
         const int length = int(strlen(codes[i]));
         uint32_t code = 0;
         for (int k = 0; k < length; ++k) code = code << 1 | uint32_t(codes[i][k] == '1');
-        const uint32_t first = code << (bits - length);
-        const uint32_t last = first + (uint32_t(1) << (bits - length));
-        for (uint32_t at = first; at < last; ++at) table[at] = uint32_t(values[i]) << 8 | uint32_t(length);
+        bits[size_t(i)] = code;
+        if (length > head) {
+            int& most = extra[code >> (length - head)];
+            most = std::max(most, length - head);
+        }
+    }
+    for (size_t prefix = 0; prefix < extra.size(); ++prefix) {
+        if (!extra[prefix]) continue;
+        const size_t offset = table.size();
+        table.resize(offset + (size_t(1) << extra[prefix]), 0);
+        table[prefix] = uint32_t(offset) << 8 | 0x80 | uint32_t(extra[prefix]);
+    }
+    for (int i = 0; i < count; ++i) {
+        const int length = int(strlen(codes[i]));
+        const uint32_t code = bits[size_t(i)];
+        const uint32_t entry = uint32_t(values[i]) << 8 | uint32_t(length);
+        if (length <= head) {
+            const uint32_t first = code << (head - length);
+            for (uint32_t at = first; at < first + (uint32_t(1) << (head - length)); ++at) table[at] = entry;
+            continue;
+        }
+        const uint32_t prefix = code >> (length - head);
+        const int sub = extra[prefix];
+        const uint32_t rest = code & ((uint32_t(1) << (length - head)) - 1);
+        const size_t first = size_t(table[prefix] >> 8) + (size_t(rest) << (sub - (length - head)));
+        for (size_t at = first; at < first + (size_t(1) << (sub - (length - head))); ++at) table[at] = entry;
     }
 }
 

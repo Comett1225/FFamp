@@ -12,14 +12,18 @@ class Vlc {
 public:
     void build(const char* const* codes, const int* values, int count);
     int read(BitReader& r) const {
-        const uint32_t entry = table[r.peek(bits)];
-        r.skip(entry & 0xFF);
-        return (entry & 0xFF) ? int(int32_t(entry) >> 8) : kBad;
+        uint32_t entry = table[r.peek(head)];
+        if (entry & 0x80) {
+            const int extra = int(entry & 0x3F);
+            entry = table[(entry >> 8) + (r.peek(head + extra) & ((1u << extra) - 1))];
+        }
+        r.skip(entry & 0x3F);
+        return (entry & 0x3F) ? int(int32_t(entry) >> 8) : kBad;
     }
 
 private:
     std::vector<uint32_t> table;
-    int bits = 0;
+    int head = 0;
 };
 
 void idct(const int16_t* block, int32_t* out);

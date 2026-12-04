@@ -36,7 +36,7 @@ bool comReady() {
 
 bool d3dEnabled() { return !std::getenv("FFAMP_NO_GPU_DECODE"); }
 
-bool transformExists(const GUID& category, const GUID& major, const GUID& input, const GUID& output) {
+bool transformExists(const GUID& category, const GUID& major, const GUID& input, const GUID& output, bool hardwareOnly) {
     const MediaFoundation* mf = mediaFoundation();
     if (!mf || !comReady()) return false;
     MFT_REGISTER_TYPE_INFO in{major, input}, out{major, output};
@@ -47,6 +47,7 @@ bool transformExists(const GUID& category, const GUID& major, const GUID& input,
         for (UINT32 i = 0; i < count; ++i) list[i]->Release();
         CoTaskMemFree(list);
         if (count) return true;
+        if (hardwareOnly) break;
     }
     return false;
 }

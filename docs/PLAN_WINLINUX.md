@@ -35,7 +35,7 @@ FLAC, IVF, MPEG-TS) and the writers (MP4/MOV/M4A, Matroska/WebM, Ogg, WAV, FLAC,
 | I420 frames (`yuv`), RGBA frames (`play`, `videoSource`, `steadyFrames`) | ffmpeg rawvideo pipes | `FrameReader` (own scaler) | same |
 | Preview decoder (`video.cpp`, D3D11VA or VA-API, copied to memory) | libav linked | `VideoDecoder`: Media Foundation with DXVA first for H.264, HEVC Main and Main 10 at 4:2:0 and 4:2:0 MPEG-2; FFamp's own H.264 decoder, libde265 and FFamp's own MPEG-1/2 decoder for what it refuses or fails on; else software | `VideoDecoder`: VA-API for H.264, HEVC, VP9 and AV1 where a driver loads (round 2), else software libraries |
 | Encoder list and trial (`encoders`, `encoderWorks`) | `ffmpeg -encoders`, 2-frame trial | `encoders()`, `encoderWorks()` | same |
-| Video export (H.264, HEVC, AV1, VP9, APV; AAC, Opus; MP4, MOV, WebM, MKV) | `h264_nvenc/qsv/amf/mf`, `libx264`, `libx265`, `libsvtav1`, `libvpx-vp9`, `liboapv`, `aac_mf`, `aac`, `libopus` | Media Foundation H.264/HEVC (hardware encoder MFT first, then Microsoft's software H.264 MFT), FFamp's own H.264 encoder when Media Foundation cannot; HEVC only through Media Foundation; SVT-AV1, libvpx, liboapv, libopus; AAC: Media Foundation (96 to 192 kbit/s), else vo-aacenc | FFamp's own H.264 encoder, SVT-AV1, libvpx, liboapv, libopus, vo-aacenc; HEVC only through a system encoder (VA-API encode later) |
+| Video export (H.264, HEVC, AV1, VP9, APV; AAC, Opus; MP4, MOV, WebM, MKV) | `h264_nvenc/qsv/amf/mf`, `libx264`, `libx265`, `libsvtav1`, `libvpx-vp9`, `liboapv`, `aac_mf`, `aac`, `libopus` | Media Foundation hardware H.264/HEVC encoder MFT first, then FFamp's own H.264 encoder (Microsoft's software H.264 MFT is not used); HEVC only through Media Foundation; SVT-AV1, libvpx, liboapv, libopus; AAC: Media Foundation (96 to 192 kbit/s), else vo-aacenc | FFamp's own H.264 encoder, SVT-AV1, libvpx, liboapv, libopus, vo-aacenc; HEVC only through a system encoder (VA-API encode later) |
 | Audio export (WAV 16/24, FLAC, M4A, Ogg Opus, MP3) | pcm, flac, aac, libopus, libmp3lame | own WAV and FLAC, AAC as above, libopus, LAME | own, vo-aacenc, libopus, LAME |
 | Export check (`frameTimes`) | ffprobe frames/packets | own (`times`) | own |
 | Compress, extract audio, trim, strip audio, merge, rewrap | ffmpeg tools | own tools (`include/absent/tools.h`) over the decoders and encoders above | same |
@@ -79,7 +79,7 @@ FLAC, IVF, MPEG-TS) and the writers (MP4/MOV/M4A, Matroska/WebM, Ogg, WAV, FLAC,
 
 | Codec | Mac today | Windows | Linux | Licence |
 |---|---|---|---|---|
-| H.264 | VideoToolbox; FFamp's own encoder when it refuses | Media Foundation (hardware MFT of AMD, Intel or NVIDIA first, then Microsoft's software MFT); FFamp's own encoder written from ITU-T H.264 when Media Foundation is missing or refuses | FFamp's own encoder | own |
+| H.264 | VideoToolbox; FFamp's own encoder when it refuses | Media Foundation hardware MFT of AMD, Intel or NVIDIA; FFamp's own encoder written from ITU-T H.264 when there is none or it refuses (Microsoft's software H.264 MFT is not used) | FFamp's own encoder | own |
 | HEVC | VideoToolbox | Media Foundation hardware MFT (registered by the GPU driver) or the HEVC Video Extensions; none otherwise | none (VA-API encode later) | system only |
 | AV1, VP9, APV | SVT-AV1, libvpx, liboapv | same | same | BSD (already in FFamp) |
 | AAC | AudioToolbox | Media Foundation AAC encoder at 96, 128, 160 and 192 kbit/s (its only rates); vo-aacenc for other rates and when missing | vo-aacenc | Apache-2.0 |
@@ -108,7 +108,7 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
 | Windows N edition without the Media Feature Pack (no Media Foundation) | everything takes the software path: FFamp's H.264 decoder and encoder, libde265, FFamp's own MPEG-1/2 and AAC decoders, mpg123, vo-aacenc; no HEVC export. WIC is part of every edition. |
 | HEVC Video Extensions not installed | HEVC decodes with libde265; HEVC export uses the GPU driver's encoder MFT when there is one; without one `encoders()` lists no HEVC encoder and HEVC export fails with "this system has no HEVC encoder" |
 | No GPU video decoder (old GPU, remote desktop, virtual machine) | H.264 through Microsoft's decoder on the processor (backend `mediafoundation`); HEVC through libde265 |
-| GPU encoder MFT refuses the size or is busy | Microsoft's software H.264 MFT, then FFamp's own H.264 encoder (the encoder trial picks it as the app does today); HEVC fails |
+| GPU encoder MFT refuses the size or is busy | FFamp's own H.264 encoder; HEVC fails |
 | Linux without VA-API (no libva, no driver, NVIDIA's driver) | software libraries; nothing is asked from the system but libc, libm and libpthread (libva is only tried with `dlopen`) |
 | Linux without PipeWire or PulseAudio | camera recording without sound |
 

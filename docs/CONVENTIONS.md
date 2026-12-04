@@ -654,7 +654,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   (no planes), which `store` counts and drops; software decoders ignore it.
 - Platform hooks, picked at run time with the software libraries behind them: `openPlatformVideo` (Media Foundation H.264, HEVC and MPEG-1/2, through
   the GPU when the MFT takes a D3D11 device manager: backend `mediafoundation-gpu`, else `mediafoundation`), `openPlatformEncoder` (the
-  GPU driver's encoder MFT, then Microsoft's software MFT; no B-frames), `openPlatformAudio` (Media Foundation AAC, which hands its sound
+  GPU driver's encoder MFT; for HEVC also a software HEVC MFT when one is installed; no B-frames), `openPlatformAudio` (Media Foundation AAC, which hands its sound
   out one frame late: `lead` is one frame; refused for a program config element (channel configuration 0: it gave silence for 2.1 and its own element order, unlabelled, for the rest) and whenever Media Foundation would give another rate
   or channel count than the configuration states, such as LC at 24 kHz or less and HE-AAC whose configuration does not signal SBR, which
   Media Foundation takes for double rate: those go to FFamp's own decoder; a stream change it announces is renegotiated, and one that

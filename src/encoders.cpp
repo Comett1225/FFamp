@@ -7,6 +7,10 @@ namespace absent {
 bool systemVideoEncoder(bool hevc);
 #endif
 
+#ifdef ABSENT_VAAPI
+bool systemVideoEncoder(bool hevc);
+#endif
+
 std::vector<EncoderInfo> encoders() {
     std::vector<EncoderInfo> list;
 #ifdef __APPLE__
@@ -29,6 +33,10 @@ std::vector<EncoderInfo> encoders() {
     list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});
 #endif
 #elif !defined(__ANDROID__)
+#ifdef ABSENT_VAAPI
+    if (systemVideoEncoder(false)) list.push_back({"h264_vaapi", fourcc("avc1"), Kind::Video, true});
+    if (systemVideoEncoder(true)) list.push_back({"hevc_vaapi", fourcc("hvc1"), Kind::Video, true});
+#endif
     list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
 #ifdef ABSENT_X264
     list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});

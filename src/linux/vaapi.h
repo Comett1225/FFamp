@@ -27,6 +27,9 @@ struct Va {
     decltype(&::vaDestroyImage) vaDestroyImage = nullptr;
     decltype(&::vaGetImage) vaGetImage = nullptr;
     decltype(&::vaSyncSurface2) vaSyncSurface2 = nullptr;
+    decltype(&::vaGetConfigAttributes) vaGetConfigAttributes = nullptr;
+    decltype(&::vaPutImage) vaPutImage = nullptr;
+    decltype(&::vaDeriveImage) vaDeriveImage = nullptr;
     bool d3d12 = false;
 };
 

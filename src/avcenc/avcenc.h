@@ -186,6 +186,18 @@ struct Params {
     bool transform8 = true;
 };
 
+struct Level {
+    int idc;
+    int mbps;
+    int fs;
+    int dpb;
+    int br;
+    int cpb;
+    int vmv;
+};
+
+const Level& pickLevel(int mbWidth, int mbHeight, double fps, int bitrate, int refs);
+
 struct MbCoding;
 
 class Encoder {

@@ -205,5 +205,11 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
    Microsoft MPEG-4 and WMV7/8 bit-exact on x86-64.
 3. Own decoders for DNxHD/DNxHR, QuickTime Animation, PNG, HAP, Ut Video, FFV1, v210 and uncompressed video (CONVENTIONS).
 
+## VA-API encoding (branch `apache55-vaapienc`)
+
+1. H.264 and HEVC Main encoding through VA-API on Linux, written from the libva headers and the ITU-T texts (`docs/VAAPI_ENCODE.md`):
+   Linux H.264 exports run on the GPU where a driver encodes (10 to 12 times FFamp's software encoder under WSL), with FFamp's own
+   encoder as the fallback; HEVC is offered only where the driver's encoder passes a trial (not under WSL's d3d12 driver).
+
 Later rounds: CineForm, capture on both systems, NVDEC, DXVA zero-copy into the app's D3D11 path, then the app wiring (round 2 of
 the app work).

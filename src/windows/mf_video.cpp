@@ -668,10 +668,14 @@ std::unique_ptr<SoftDecoder> openPlatformVideo(const Track& track, const std::ve
     return nullptr;
 }
 
-bool systemVideoEncoder(bool hevc) {
+bool videoEncoderMft(bool hevc, bool hardwareOnly) {
     return mediaFoundation() && !std::getenv("FFAMP_NO_SYSTEM_ENCODER") &&
-           transformExists(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_NV12, hevc ? MFVideoFormat_HEVC : MFVideoFormat_H264, !hevc);
+           transformExists(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_NV12, hevc ? MFVideoFormat_HEVC : MFVideoFormat_H264, hardwareOnly);
 }
+
+bool systemVideoEncoder(bool hevc) { return videoEncoderMft(hevc, !hevc); }
+
+bool hardwareVideoEncoder(bool hevc) { return videoEncoderMft(hevc, true); }
 
 std::unique_ptr<SoftEncoder> openPlatformEncoder(const EncodeSpec& spec, std::string* error) {
     if (!mediaFoundation() || std::getenv("FFAMP_NO_SYSTEM_ENCODER")) return nullptr;

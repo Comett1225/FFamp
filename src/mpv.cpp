@@ -62,10 +62,13 @@ void transform(const int16_t* block, int32_t* out) {
         tmp[24 + c] = (e3 + o3) >> 11;
         tmp[32 + c] = (e3 - o3) >> 11;
     }
-    for (int r = 0; r < 8; ++r) {
-        const int32_t* s = tmp + r * 8;
-        int32_t* d = out + r * 8;
-        const int x0 = s[0], x1 = s[1], x2 = s[2], x3 = s[3], x4 = s[4], x5 = s[5], x6 = s[6], x7 = s[7];
+    int32_t turned[64];
+    for (int r = 0; r < 8; ++r)
+        for (int c = 0; c < 8; ++c) turned[c * 8 + r] = tmp[r * 8 + c];
+    int32_t columns[64];
+    for (int c = 0; c < 8; ++c) {
+        const int x0 = turned[c], x1 = turned[8 + c], x2 = turned[16 + c], x3 = turned[24 + c];
+        const int x4 = turned[32 + c], x5 = turned[40 + c], x6 = turned[48 + c], x7 = turned[56 + c];
         const int t0 = K4 * (x0 + x4), t1 = K4 * (x0 - x4);
         const int t2 = K2 * x2 + K6 * x6, t3 = K6 * x2 - K2 * x6;
         const int e0 = t0 + t2 + 65536, e1 = t1 + t3 + 65536, e2 = t1 - t3 + 65536, e3 = t0 - t2 + 65536;
@@ -73,15 +76,17 @@ void transform(const int16_t* block, int32_t* out) {
         const int o1 = K3 * x1 - K7 * x3 - K1 * x5 - K5 * x7;
         const int o2 = K5 * x1 - K1 * x3 + K7 * x5 + K3 * x7;
         const int o3 = K7 * x1 - K5 * x3 + K3 * x5 - K1 * x7;
-        d[0] = (e0 + o0) >> 17;
-        d[7] = (e0 - o0) >> 17;
-        d[1] = (e1 + o1) >> 17;
-        d[6] = (e1 - o1) >> 17;
-        d[2] = (e2 + o2) >> 17;
-        d[5] = (e2 - o2) >> 17;
-        d[3] = (e3 + o3) >> 17;
-        d[4] = (e3 - o3) >> 17;
+        columns[c] = (e0 + o0) >> 17;
+        columns[56 + c] = (e0 - o0) >> 17;
+        columns[8 + c] = (e1 + o1) >> 17;
+        columns[48 + c] = (e1 - o1) >> 17;
+        columns[16 + c] = (e2 + o2) >> 17;
+        columns[40 + c] = (e2 - o2) >> 17;
+        columns[24 + c] = (e3 + o3) >> 17;
+        columns[32 + c] = (e3 - o3) >> 17;
     }
+    for (int r = 0; r < 8; ++r)
+        for (int c = 0; c < 8; ++c) out[r * 8 + c] = columns[c * 8 + r];
 }
 
 inline int dcValue(int dc) {
@@ -180,14 +185,16 @@ void quarterPel(uint8_t* dst, ptrdiff_t ds, const uint8_t* src, ptrdiff_t ss, in
             for (int c = 0; c < w; ++c) m[c] = uint8_t((s[c + (fx == 3)] + half[c] + bias) >> 1);
     }
     if (!fy) return copyBlock(dst, ds, mid, 16, w, h);
-    uint8_t column[24];
-    uint8_t vhalf[16];
-    for (int c = 0; c < w; ++c) {
-        for (int k = -3; k <= h + 3; ++k) column[k + 3] = mid[mirror(k, h) * 16 + c];
-        filterLine(column, vhalf, h, rounding);
-        for (int r = 0; r < h; ++r) {
-            const int v = fy == 2 ? vhalf[r] : (mid[(r + (fy == 3)) * 16 + c] + vhalf[r] + bias) >> 1;
-            dst[r * ds + c] = uint8_t(v);
+    const uint8_t* at[23];
+    for (int k = -3; k <= h + 3; ++k) at[k + 3] = mid + mirror(k, h) * 16;
+    const int filterBias = 16 - rounding;
+    for (int r = 0; r < h; ++r, dst += ds) {
+        const uint8_t* const* p = at + r + 3;
+        const uint8_t* near = mid + (r + (fy == 3)) * 16;
+        for (int c = 0; c < w; ++c) {
+            const int v = 20 * (p[0][c] + p[1][c]) - 6 * (p[-1][c] + p[2][c]) + 3 * (p[-2][c] + p[3][c]) - (p[-3][c] + p[4][c]);
+            const int vh = clip8((v + filterBias) >> 5);
+            dst[c] = uint8_t(fy == 2 ? vh : (near[c] + vh + bias) >> 1);
         }
     }
 }

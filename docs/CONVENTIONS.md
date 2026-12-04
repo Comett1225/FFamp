@@ -710,6 +710,12 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   or height (the driver crashes the process in `vaEndPicture`; `d3d12Wrong`), and AV1 film grain (from `av1C` or a sequence header
   inside the stream: the GPU decoder refuses it and the stream goes to dav1d). NVIDIA's
   driver has no VA-API; see `docs/PLAN_WINLINUX.md` for what NVDEC would take.
+- VA-API encoding on Linux (`src/linux/va_encode.cpp`, backend `vaapi`, encoder names `h264_vaapi` and `hevc_vaapi`):
+  `openPlatformEncoder` on Linux; P pictures only, IDR every `keyInterval`, VBR at maxrate = bitrate, own packed SPS/PPS (VPS and
+  slice headers for HEVC) where the driver takes them, the SPS the driver writes rewritten with FFamp's cropping and VUI, `avcC`/`hvcC`
+  from it, a six-picture trial at open, H.264 falling back to `h264_ffamp`. `encoders()` lists them only when a cached probe encode
+  works; WSL's d3d12 driver loses HEVC after two P pictures, so there only `h264_vaapi` is listed. Details and numbers in
+  `docs/VAAPI_ENCODE.md`.
 - Software paths: FFamp's own H.264 decoder (below), libde265 (monochrome HEVC comes out as 4:2:0 with neutral chroma, as dav1d's
   monochrome AV1), FFamp's own AAC decoder (`src/aac_*.cpp`: LC, HE-AAC, HE-AAC v2) and
   AC-3/E-AC-3 decoder, opencore-amr (AMR-NB, AMR-WB), mpg123 (MP1, MP2, MP3 on every desktop system: Media Foundation's MP3 decoder

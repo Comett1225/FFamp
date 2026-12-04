@@ -37,6 +37,9 @@ const Va* start() {
     symbol(core, "vaSetDriverName", driver);
     symbol(core, "vaQueryVendorString", vendor);
     symbol(core, "vaSyncSurface2", va.vaSyncSurface2);
+    symbol(core, "vaGetConfigAttributes", va.vaGetConfigAttributes);
+    symbol(core, "vaPutImage", va.vaPutImage);
+    symbol(core, "vaDeriveImage", va.vaDeriveImage);
     const bool found = symbol(drm, "vaGetDisplayDRM", display) && symbol(core, "vaInitialize", initialize) && symbol(core, "vaTerminate", terminate) &&
         symbol(core, "vaSetInfoCallback", info) && symbol(core, "vaSetErrorCallback", errors) &&
         symbol(core, "vaQueryConfigEntrypoints", va.vaQueryConfigEntrypoints) && symbol(core, "vaCreateConfig", va.vaCreateConfig) &&

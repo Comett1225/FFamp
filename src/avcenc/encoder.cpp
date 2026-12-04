@@ -276,16 +276,6 @@ void Encoder::Impl::serve(int index) {
 
 namespace {
 
-struct Level {
-    int idc;
-    int mbps;
-    int fs;
-    int dpb;
-    int br;
-    int cpb;
-    int vmv;
-};
-
 constexpr Level levels[] = {
     {10, 1485, 99, 396, 64, 175, 64},          {11, 3000, 396, 900, 192, 500, 128},
     {12, 6000, 396, 2376, 384, 1000, 128},     {13, 11880, 396, 2376, 768, 2000, 128},
@@ -299,6 +289,8 @@ constexpr Level levels[] = {
     {62, 16711680, 139264, 696320, 800000, 800000, 8192},
 };
 
+}
+
 const Level& pickLevel(int mbWidth, int mbHeight, double fps, int bitrate, int refs) {
     const int64_t fs = int64_t(mbWidth) * mbHeight;
     for (const Level& l : levels) {
@@ -311,8 +303,6 @@ const Level& pickLevel(int mbWidth, int mbHeight, double fps, int bitrate, int r
         return l;
     }
     return levels[std::size(levels) - 1];
-}
-
 }
 
 void Encoder::Impl::writeHeaders() {

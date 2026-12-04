@@ -192,6 +192,9 @@ int encode(const Args& args) {
     spec.reorder = !args.has("no-reorder");
     spec.software = args.has("software");
     spec.bgra = bgra;
+    spec.color.primaries = int(args.number("primaries", 1));
+    spec.color.transfer = int(args.number("transfer", 1));
+    spec.color.matrix = int(args.number("matrix", 1));
     auto encoder = VideoEncoder::open(spec, &error);
     if (!encoder) return fail(error);
     auto writer = openOutput(args.plain[0], &error);
@@ -203,6 +206,7 @@ int encode(const Args& args) {
     picture.timescale = uint32_t(num);
     picture.width = width;
     picture.height = height;
+    picture.color = spec.color;
     int videoTrack = writer->add(picture);
 
     FILE* audio = nullptr;
@@ -324,7 +328,12 @@ int encode(const Args& args) {
     if (audio && !sound(nullptr, 0, true, sink)) return fail("the audio encoder failed");
     if (!writer->finish(&error)) return fail(error);
     double spent = now() - start;
-    fprintf(stderr, "encoded %ld frames in %.3f s (%.1f fps)\n", total, spent, total / spent);
+    fprintf(stderr, "encoded %ld frames with %s in %.3f s (%.1f fps)\n", total, encoder->backend(), spent, total / spent);
+    return 0;
+}
+
+int listEncoders(const Args&) {
+    for (const EncoderInfo& e : encoders()) printf("%s %s %s\n", e.name.c_str(), fourccText(e.codec).c_str(), e.hardware ? "hardware" : "software");
     return 0;
 }
 
@@ -494,6 +503,7 @@ Register decodeCommand("decode", decode);
 Register framesCommand("frames", frames);
 Register benchCommand("bench", bench);
 Register encodeCommand("encode", encode);
+Register encodersCommand("encoders", listEncoders);
 Register transcodeCommand("transcode", transcode);
 Register remuxCommand("remux", remux);
 

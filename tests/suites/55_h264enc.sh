@@ -14,4 +14,4 @@ else
 fi
 check "PSNR-Y and SSIM at least those of x264 veryfast minus 1 dB / 0.01 with the same ABR and VBV, using no more bits" python3 h264enc/suite.py quality
 mkdir -p $O/h264enc_fixes
-check "encoder-names lists h264_ffamp and every listed video encoder works" $A fixcheck encoder-names $O/h264enc_fixes fixtures
+check "encoder-names lists h264_ffamp, every listed video encoder works, and HEVC without a listed encoder fails cleanly" $A fixcheck encoder-names $O/h264enc_fixes fixtures

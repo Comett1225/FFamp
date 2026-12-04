@@ -39,6 +39,9 @@ same_packets() {
 cmake -S .. -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release ${FFAMP_CMAKE:-} > /dev/null && cmake --build ../build > /dev/null || exit 1
 if on_mac; then clang -fobjc-arc -O1 -w avcheck.m -o ../build/avcheck -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation -framework CoreGraphics || exit 1; fi
 mkdir -p $O
+HEVC=
+$A encoders 2> /dev/null | grep -q ' hvc1 video ' && HEVC=hevc
+fails_saying() { ! "${@:2}" > /dev/null 2> $O/fails.txt && grep -q "$1" $O/fails.txt; }
 
 if have_ffmpeg; then
     SRC="testsrc2=size=1280x720:rate=30"

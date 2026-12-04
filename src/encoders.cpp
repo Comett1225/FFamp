@@ -3,39 +3,24 @@
 
 namespace absent {
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 bool systemVideoEncoder(bool hevc);
 #endif
 
 std::vector<EncoderInfo> encoders() {
     std::vector<EncoderInfo> list;
 #ifdef __APPLE__
-    list.push_back({"h264_videotoolbox", fourcc("avc1"), Kind::Video, true});
-    list.push_back({"hevc_videotoolbox", fourcc("hvc1"), Kind::Video, true});
+    if (systemVideoEncoder(false)) list.push_back({"h264_videotoolbox", fourcc("avc1"), Kind::Video, true});
+    if (systemVideoEncoder(true)) list.push_back({"hevc_videotoolbox", fourcc("hvc1"), Kind::Video, true});
     list.push_back({"aac_at", fourcc("mp4a"), Kind::Audio, false});
     list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
-#ifdef ABSENT_X264
-    list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});
-#endif
-#ifdef ABSENT_X265
-    list.push_back({"libx265", fourcc("hvc1"), Kind::Video, false});
-#endif
 #elif defined(_WIN32)
     if (systemVideoEncoder(false)) list.push_back({"h264_mf", fourcc("avc1"), Kind::Video, true});
     if (systemVideoEncoder(true)) list.push_back({"hevc_mf", fourcc("hvc1"), Kind::Video, true});
     list.push_back({"aac_mf", fourcc("mp4a"), Kind::Audio, false});
     list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
-#ifdef ABSENT_X264
-    list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});
-#endif
 #elif !defined(__ANDROID__)
     list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
-#ifdef ABSENT_X264
-    list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});
-#endif
-#ifdef ABSENT_X265
-    list.push_back({"libx265", fourcc("hvc1"), Kind::Video, false});
-#endif
 #endif
 #if !defined(__APPLE__) && !defined(__ANDROID__) && defined(ABSENT_VOAAC)
     list.push_back({"aac", fourcc("mp4a"), Kind::Audio, false});

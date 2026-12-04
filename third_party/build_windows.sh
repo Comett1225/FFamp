@@ -93,16 +93,6 @@ fetch https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.ta
 with_cmake -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DSVT_AV1_LTO=OFF
 fi
 
-if step xvid; then
-fetch https://downloads.xvid.com/downloads/xvidcore-1.3.7.tar.bz2 aeeaae952d4db395249839a3bd03841d6844843f5a4f84c271ff88f7aa1acff7 xvid xvidcore-1.3.7.tar.bz2
-sources=""
-for f in $(sed -n '/^SRC_GENERIC/,/^$/p' build/generic/sources.inc | grep -o '[a-z_0-9/]*\.c'); do sources="$sources src/$f"; done
-plain_library xvidcore $sources
-sed -i "s/#if !defined(_MSC_VER) || defined(ARCH_IS_X86_64)/#if 1/" src/motion/gmc.c
-with_cmake "-DINCLUDES=src" "-DDEFINES=ARCH_IS_GENERIC;ARCH_IS_64BIT;ARCH_IS_LITTLE_ENDIAN"
-cp src/xvid.h "$PREFIX/include/"
-fi
-
 if step de265; then
 fetch https://github.com/strukturag/libde265/archive/refs/tags/v1.1.3.tar.gz 189baa08fd6d2dd34db099de411bd6b2e6bd5eb88e81236a3d0fa3826b9715c4 de265 libde265-v1.1.3.tar.gz
 with_cmake -DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF
@@ -130,25 +120,12 @@ mkdir -p "$PREFIX/include/vo-aacenc"
 cp common/include/*.h "$PREFIX/include/vo-aacenc/"
 fi
 
-if step x265; then
-fetch https://download.videolan.org/pub/videolan/x265/x265_4.2.tar.gz 40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210 x265 x265_4.2.tar.gz
-SOURCE=source with_cmake -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_ASSEMBLY=ON -DHIGH_BIT_DEPTH=OFF -DSTATIC_LINK_CRT=OFF -DENABLE_HDR10_PLUS=OFF
-fi
-
 export PATH="$(cygpath -u "$VCToolsInstallDir")bin/Hostx64/x64:$(cygpath -u "$WORK")/bin:$PATH"
 if step make; then
 fetch https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3 make make-4.4.1.tar.gz
 cmd //c "build_w32.bat --without-guile" >/dev/null
 mkdir -p "$WORK/bin"
 cp WinRel/gnumake.exe "$WORK/bin/make.exe"
-fi
-
-if step x264; then
-fetch https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2 6eeb82934e69fd51e043bd8c5b0d152839638d1ce7aa4eea65a3fedcf83ff224 x264 x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2
-CC=cl ./configure --prefix="$PREFIX" --enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420 \
-    --disable-lavf --disable-swscale --disable-ffms --disable-gpac --disable-lsmash >/dev/null
-make -j"$JOBS" >/dev/null
-make install >/dev/null
 fi
 
 if step vpx; then
@@ -169,15 +146,6 @@ python -m pip install -q meson >/dev/null
 CC=clang-cl meson setup out --buildtype release --default-library static --prefix "$PREFIX" --libdir lib -Db_vscrt=md -Denable_asm=true -Denable_tools=false -Denable_tests=false >/dev/null
 ninja -C out -j "$JOBS" >/dev/null
 ninja -C out install >/dev/null
-fi
-
-if step mpeg2; then
-fetch https://download.videolan.org/contrib/libmpeg2/libmpeg2-0.5.1.tar.gz dee22e893cb5fc2b2b6ebd60b88478ab8556cb3b93f9a0d7ce8f3b61851871d4 mpeg2 libmpeg2-0.5.1.tar.gz
-sed -e '/#define ARCH_X86/d' -e '/#define ACCEL_DETECT/d' vc++/config.h > include/config.h
-plain_library mpeg2 libmpeg2/alloc.c libmpeg2/cpu_accel.c libmpeg2/cpu_state.c libmpeg2/decode.c libmpeg2/header.c libmpeg2/idct.c libmpeg2/motion_comp.c libmpeg2/slice.c
-with_cmake "-DINCLUDES=include;libmpeg2"
-mkdir -p "$PREFIX/include/mpeg2dec"
-cp include/mpeg2.h "$PREFIX/include/mpeg2dec/"
 fi
 
 ls -l "$PREFIX/lib"

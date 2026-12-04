@@ -2110,3 +2110,47 @@ Full runs of `tests/run.sh` (pass / fail / skip) before the last fixes, the thre
 | Windows (clang-cl) | 3,785 / 8 / 227 | `rd_vorbis.ogg`'s trim check read a stored end of -1 as a length (fixed in the check), two new checks compared ffprobe's CRLF output (fixed), Media Foundation's 500 kbit/s overshoot (its own rate control; skipped there), and the known speed checks: WMA 2 over 600 s (1.84 and 2.17 times FFmpeg's time; -O3 changed nothing), `wv_speed_v3.avi` (1.75; an SSE2 IDCT changed nothing, so it was not kept) and 10-bit HEVC at over 800 frames a second (Media Foundation). `10_video` 40 / 0 / 11 after |
 | Linux (WSL) | 3,922 / 7 / 204 | `rd_vorbis.ogg` (check fixed), the 100-frame AAC file (vo-aacenc fixed), `h264_mp3.asf`'s checksum (VA-API under load from the Windows run; passes alone), and the known speed checks: `wv_speed_v3.avi` (1.92), RGBA frame rates and 10-bit HEVC through WSL's d3d12 VA-API. `20_audio`, `30_readers`, `47_asf`, `70_tools`, `88_fixes` 794 / 0 after |
 
+
+# x264, x265, Xvid and libmpeg2 removed (branch `apache55-gplout`)
+
+No system builds or links x264, x265, Xvid or libmpeg2 any more: H.264 software encoding is FFamp's own encoder (`h264_ffamp`,
+`docs/H264_ENCODER.md`), MPEG-4 Part 2 and MPEG-1/2 video are FFamp's own decoders (`docs/MPEG4_VIDEO.md`, `docs/MPEG_VIDEO.md`), and
+HEVC is encoded only by the system. `ffamp encoders` prints what `encoders()` lists:
+
+| System | Video encoders listed |
+|---|---|
+| Mac (arm64) | `h264_videotoolbox`, `hevc_videotoolbox` (hardware), `h264_ffamp`, `libsvtav1`, `libvpx-vp9`, `liboapv` |
+| Windows test PC (AMD Radeon 780M) | `h264_mf`, `hevc_mf` (hardware), `h264_ffamp`, `libsvtav1`, `libvpx-vp9`, `liboapv`; with `FFAMP_NO_SYSTEM_ENCODER=1` neither `_mf` entry, and HEVC fails with "this system has no HEVC encoder" |
+| Linux (WSL) | `h264_ffamp`, `libsvtav1`, `libvpx-vp9`, `liboapv`; HEVC fails with "this system has no HEVC encoder" |
+
+The Windows list matches the PC: ffmpeg's `h264_mf` encodes with `-hw_encoding 1` and `0` (the GPU's transform and Microsoft's
+software one), `hevc_mf` only with `-hw_encoding 1` (no software HEVC transform). HEVC frames under 320 x 240 now go to the GPU
+encoder too (160x90 at 150 kbit/s came out at 164 kbit/s, 64x48 at 100 kbit/s at 38 kbit/s).
+
+Nothing of the four libraries is in the programs: the CMake cache has no `X264_`, `X265_`, `XVID_` or `MPEG2_` entry, the link
+line of `ffamp` names none of their archives, and `nm` / `llvm-nm` find none of their symbols (`x264_*`, `x265_*`, `xvid_*`,
+`mpeg2_init`/`parse`/`info`/`close`):
+
+| System | Before (`efb309d`, same machine, same dependency folder) | After |
+|---|---|---|
+| Mac | `ffamp` 9,384 such symbols (x264 and x265 from Homebrew), `libffamp.a` 63 | 0 and 0 |
+| Windows | link line `libx264.lib x265-static.lib xvidcore.lib`, `libffamp.lib` 35 references | none, 0 |
+| Linux | link line `libmpeg2.a libx264.a libx265.a libxvidcore.a`, `ffamp` 8,124 symbols, `libffamp.a` 32 | none, 0 and 0 |
+
+The strings "XviD" and "x264 - core" that remain in the programs are FFamp's own stream recognition (the MPEG-4 Part 2 decoder
+reads Xvid's user data, the H.264 decoder reads x264's version SEI). The library also builds for Android arm64 (NDK 30) with
+nothing to fetch, so `third_party/build_android.sh` is gone.
+
+Full runs of `tests/run.sh` (pass / fail / skip), before on `efb309d` and after on this branch, same machines and dependencies:
+
+| System | Before | After | Failures (all in both runs) |
+|---|---|---|---|
+| Mac (arm64) | 3,710 / 6 / 30 | 3,712 / 6 / 29 | Opus and Vorbis checksums (this build links Homebrew's libopus and libvorbis, not the app's), `fuzz_mpeg4` replaying every committed fixture goes over the driver's memory limit |
+| Windows (clang-cl) | 3,906 / 7 / 229 | 3,903 / 10 / 229 | WMA 600 s and `wv_speed_v3.avi` speed against ffmpeg, the three GIF tool files' ffmpeg messages, 10-bit HEVC decode speed; the after run's three other speed checks (AV1 decode, RGBA frames) pass when 89_speedcheck runs alone on the idle PC |
+| Linux (WSL) | 3,978 / 15 / 204 | 3,967 / 14 / 199 | `wv_speed_v3.avi` speed, the H.264 encoder's reconstruction check (`h264enc/suite.py` calls `ffmpeg` from PATH, which WSL does not have), the six Motion JPEG backend checks (`mv_own` in 60_videox is called with two arguments), the three GIF tool files, the 1080p RGBA frame and 10-bit HEVC decode speed checks (the before run's AV1 decode speed failure was load from the Windows run) |
+
+Checks that changed: HEVC through `--software` is refused on every system ("no software encoder for this codec"); where no HEVC
+encoder is listed, HEVC encodes, `compress --codec hevc` and `encoderWorks` fail with "this system has no HEVC encoder" and leave
+no file, and the checks that only need some codec in a container (Matroska with AAC, MOV transcode, `frames-in` to Matroska) use
+H.264 there; `export_check.py` counts the refused HEVC exports as passing checks (53 exports on every system: 7 refused on the Mac
+and Windows, the software HEVC ones; 15 under Linux, every HEVC one).

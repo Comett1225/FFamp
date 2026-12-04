@@ -45,6 +45,7 @@ def main():
         sounds[(rate, channels)] = path
     problems = 0
     checks = 0
+    hevc = b" hvc1 video " in run([AMEDIA, "encoders"])[1]
 
     def report(ok, text):
         nonlocal problems, checks
@@ -67,6 +68,10 @@ def main():
                             command.append("--software")
                         code, _, text = run(command)
                         label = "%s %s + %s %d Hz %d ch%s" % (container, codec, sound, rate, channels, " (software)" if software else "")
+                        refusal = "no software encoder for this codec" if software else None if hevc else "this system has no HEVC encoder"
+                        if codec == "hevc" and refusal:
+                            report(code != 0 and refusal in text, label + ": refused (" + text + ")")
+                            continue
                         if code != 0:
                             report(False, label + ": " + text)
                             continue
@@ -81,6 +86,9 @@ def main():
     for codec in ("h264", "hevc"):
         out = os.path.join(OUT, "big_%s.mp4" % codec)
         code, _, text = run([AMEDIA, "encode", out, "--video", pictures["4096x2160"], "--size", "4096x2160", "--fps", "30", "--codec", codec, "--bitrate", 30000000])
+        if codec == "hevc" and not hevc:
+            report(code != 0 and "this system has no HEVC encoder" in text, "mp4 hevc at 4096x2160: refused (" + text + ")")
+            continue
         report(code == 0 and clean(out), "mp4 %s at 4096x2160%s" % (codec, "" if code == 0 else ": " + text))
     for name, extension, expected in AUDIO_ONLY:
         for (rate, channels), pcm in sounds.items():

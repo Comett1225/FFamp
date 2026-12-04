@@ -33,16 +33,16 @@ FLAC, IVF, MPEG-TS) and the writers (MP4/MOV/M4A, Matroska/WebM, Ogg, WAV, FLAC,
 | Thumbnail (`still`) | ffmpeg decode, scale, PNG | `FrameReader` over the decoders below | same |
 | Sound for the mix and viewer (`pcm`, `playback`) | ffmpeg decode + aresample | `PcmReader` (own resampler) over the audio decoders below | same |
 | I420 frames (`yuv`), RGBA frames (`play`, `videoSource`, `steadyFrames`) | ffmpeg rawvideo pipes | `FrameReader` (own scaler) | same |
-| Preview decoder (`video.cpp`, D3D11VA or VA-API, copied to memory) | libav linked | `VideoDecoder`: Media Foundation with DXVA first for H.264, HEVC Main and Main 10 at 4:2:0 and 4:2:0 MPEG-2; FFamp's own H.264 decoder, libde265 and libmpeg2 for what it refuses or fails on; else software | `VideoDecoder`: VA-API for H.264, HEVC, VP9 and AV1 where a driver loads (round 2), else software libraries |
+| Preview decoder (`video.cpp`, D3D11VA or VA-API, copied to memory) | libav linked | `VideoDecoder`: Media Foundation with DXVA first for H.264, HEVC Main and Main 10 at 4:2:0 and 4:2:0 MPEG-2; FFamp's own H.264 decoder, libde265 and FFamp's own MPEG-1/2 decoder for what it refuses or fails on; else software | `VideoDecoder`: VA-API for H.264, HEVC, VP9 and AV1 where a driver loads (round 2), else software libraries |
 | Encoder list and trial (`encoders`, `encoderWorks`) | `ffmpeg -encoders`, 2-frame trial | `encoders()`, `encoderWorks()` | same |
-| Video export (H.264, HEVC, AV1, VP9, APV; AAC, Opus; MP4, MOV, WebM, MKV) | `h264_nvenc/qsv/amf/mf`, `libx264`, `libx265`, `libsvtav1`, `libvpx-vp9`, `liboapv`, `aac_mf`, `aac`, `libopus` | Media Foundation H.264/HEVC (hardware encoder MFT first, then Microsoft's software H.264 MFT), x264 / x265 when Media Foundation cannot; SVT-AV1, libvpx, liboapv, libopus; AAC: Media Foundation (96 to 192 kbit/s), else vo-aacenc | x264, x265, SVT-AV1, libvpx, liboapv, libopus, vo-aacenc (VA-API encode later) |
+| Video export (H.264, HEVC, AV1, VP9, APV; AAC, Opus; MP4, MOV, WebM, MKV) | `h264_nvenc/qsv/amf/mf`, `libx264`, `libx265`, `libsvtav1`, `libvpx-vp9`, `liboapv`, `aac_mf`, `aac`, `libopus` | Media Foundation H.264/HEVC (hardware encoder MFT first, then Microsoft's software H.264 MFT), FFamp's own H.264 encoder when Media Foundation cannot; HEVC only through Media Foundation; SVT-AV1, libvpx, liboapv, libopus; AAC: Media Foundation (96 to 192 kbit/s), else vo-aacenc | FFamp's own H.264 encoder, SVT-AV1, libvpx, liboapv, libopus, vo-aacenc; HEVC only through a system encoder (VA-API encode later) |
 | Audio export (WAV 16/24, FLAC, M4A, Ogg Opus, MP3) | pcm, flac, aac, libopus, libmp3lame | own WAV and FLAC, AAC as above, libopus, LAME | own, vo-aacenc, libopus, LAME |
 | Export check (`frameTimes`) | ffprobe frames/packets | own (`times`) | own |
 | Compress, extract audio, trim, strip audio, merge, rewrap | ffmpeg tools | own tools (`include/absent/tools.h`) over the decoders and encoders above | same |
 | Reverse, AI video, matte, clip smooth (`reverse`, `frameSink`) | MPEG-4 part 2 + AAC | own tools, H.264 through `FrameWriter` | same |
-| GIF to video (`gifVideo`) | ffmpeg GIF demuxer + x264 | own GIF reader + H.264 encoder | own GIF reader + x264 |
+| GIF to video (`gifVideo`) | ffmpeg GIF demuxer + x264 | own GIF reader + H.264 encoder | same |
 | Speech post-processing (`speech`) | aresample, asetrate, atempo | own (`convertSpeech`) | own |
-| Camera list, preview, recording (`cameraDevices`, `camera`) | dshow input, MJPEG pipe, `h264_mf`/`libx264` | Media Foundation capture source reader + the H.264/AAC encoders | V4L2 + PipeWire/PulseAudio (dlopen) + x264 |
+| Camera list, preview, recording (`cameraDevices`, `camera`) | dshow input, MJPEG pipe, `h264_mf`/`libx264` | Media Foundation capture source reader + the H.264/AAC encoders | V4L2 + PipeWire/PulseAudio (dlopen) + FFamp's own H.264 encoder |
 | Downloader merge (`downloadOptions`, `withoutAudio`) | `--ffmpeg-location` | own `merge`, `extractAudio`, `rewrap`, `stripAudio` (docs/YTDLP.md) | same |
 
 ### Decoders behind those jobs
@@ -55,9 +55,9 @@ FLAC, IVF, MPEG-TS) and the writers (MP4/MOV/M4A, Matroska/WebM, Ogg, WAV, FLAC,
 | AV1 | dav1d / system | dav1d | VA-API (round 2); dav1d | BSD-2-Clause (already in FFamp) |
 | APV | liboapv | liboapv | liboapv | BSD-3-Clause (already in FFamp) |
 | VC-1, WMV7/8, MS-MPEG4 | own | own | own | own |
-| MPEG-4 part 2 (DivX, Xvid) | xvidcore | xvidcore | xvidcore | GPL-2.0-or-later (already in FFamp) |
+| MPEG-4 part 2 (DivX, Xvid) | own decoder written from ISO/IEC 14496-2 | same | same | own |
 | ProRes | VideoToolbox | own decoder based on FFmpeg's (round 2) | same | own, LGPL-derived (NOTICE) |
-| MPEG-1, MPEG-2 | VideoToolbox | Media Foundation MPEG-2 decoder for 4:2:0; libmpeg2 0.5.1 (C code, MSVC) for 4:2:2 (XDCAM HD422, IMX) and without Media Foundation | libmpeg2 0.5.1 (round 2) | GPL-2.0-or-later |
+| MPEG-1, MPEG-2 | VideoToolbox | Media Foundation MPEG-2 decoder for 4:2:0; FFamp's own decoder written from ISO/IEC 13818-2 for 4:2:2 (XDCAM HD422, IMX) and without Media Foundation | FFamp's own decoder | own |
 | Motion JPEG, JPEG stills | VideoToolbox / ImageIO | WIC | libjpeg-turbo 3.2.1, the libjpeg API (round 2) | IJG (its SIMD code: zlib) |
 | DV | VideoToolbox | own decoder based on FFmpeg's (round 2) | same | own, LGPL-derived |
 | H.263 | VideoToolbox | own decoder on the H.263 core FFamp has for WMV and MS-MPEG4, based on FFmpeg's (round 2) | same | own, LGPL-derived (NOTICE) |
@@ -79,8 +79,8 @@ FLAC, IVF, MPEG-TS) and the writers (MP4/MOV/M4A, Matroska/WebM, Ogg, WAV, FLAC,
 
 | Codec | Mac today | Windows | Linux | Licence |
 |---|---|---|---|---|
-| H.264 | VideoToolbox | Media Foundation (hardware MFT of AMD, Intel or NVIDIA first, then Microsoft's software MFT); x264 when Media Foundation is missing | x264 | GPL-2.0-or-later |
-| HEVC | VideoToolbox | Media Foundation hardware MFT (registered by the GPU driver) or the HEVC Video Extensions; x265 otherwise | x265 | GPL-2.0-or-later |
+| H.264 | VideoToolbox; FFamp's own encoder when it refuses | Media Foundation (hardware MFT of AMD, Intel or NVIDIA first, then Microsoft's software MFT); FFamp's own encoder written from ITU-T H.264 when Media Foundation is missing or refuses | FFamp's own encoder | own |
+| HEVC | VideoToolbox | Media Foundation hardware MFT (registered by the GPU driver) or the HEVC Video Extensions; none otherwise | none (VA-API encode later) | system only |
 | AV1, VP9, APV | SVT-AV1, libvpx, liboapv | same | same | BSD (already in FFamp) |
 | AAC | AudioToolbox | Media Foundation AAC encoder at 96, 128, 160 and 192 kbit/s (its only rates); vo-aacenc for other rates and when missing | vo-aacenc | Apache-2.0 |
 | Opus, MP3, FLAC, WAV | libopus, LAME, own | same | same | already in FFamp |
@@ -94,11 +94,8 @@ FLAC, IVF, MPEG-TS) and the writers (MP4/MOV/M4A, Matroska/WebM, Ogg, WAV, FLAC,
 | vo-aacenc | 0.2 MB | 0.3 MB | AAC encode where Media Foundation cannot |
 | opencore-amr (decoders) | 0.4 MB | 0.4 MB | AMR-NB and AMR-WB decode on both systems |
 | mpg123 | 0.5 MB | 0.7 MB | MP1/MP2/MP3 decode on both systems |
-| x264 (8-bit) | 1.3 MB | 2.0 MB | Linux H.264 encode, Windows fallback |
-| x265 (8-bit) | 7.9 MB | 4.2 MB | Linux HEVC encode, Windows fallback |
-| libmpeg2 | 0.2 MB | 0.1 MB (C only) | Linux MPEG-1/2 decode, Windows 4:2:2 and Windows without Media Foundation |
 | libjpeg-turbo | 1.2 MB | not built (WIC) | Linux Motion JPEG and JPEG decode |
-| libvpx, dav1d, SVT-AV1, libopus, libvorbis, libogg, LAME, liboapv, xvidcore | 22 MB together | 14 MB together | all systems |
+| libvpx, dav1d, SVT-AV1, libopus, libvorbis, libogg, LAME, liboapv | 22 MB together | 14 MB together | all systems |
 
 Whole programs: the FFamp command-line tool with every library linked in is 11.6 MB on Windows and 25.5 MB on Linux (stripped).
 The FFmpeg the app bundles today is about 190 MB on Windows (the seven DLLs, ffmpeg.exe and ffprobe.exe) and about 200 MB of shared
@@ -108,16 +105,16 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
 
 | Missing part | Effect |
 |---|---|
-| Windows N edition without the Media Feature Pack (no Media Foundation) | everything takes the software path: FFamp's H.264 decoder, libde265, libmpeg2, FFamp's own AAC decoder, mpg123, x264, x265, vo-aacenc. WIC is part of every edition. |
-| HEVC Video Extensions not installed | HEVC decodes with libde265; HEVC export uses the GPU driver's encoder MFT when there is one, else x265 |
+| Windows N edition without the Media Feature Pack (no Media Foundation) | everything takes the software path: FFamp's H.264 decoder and encoder, libde265, FFamp's own MPEG-1/2 and AAC decoders, mpg123, vo-aacenc; no HEVC export. WIC is part of every edition. |
+| HEVC Video Extensions not installed | HEVC decodes with libde265; HEVC export uses the GPU driver's encoder MFT when there is one; without one `encoders()` lists no HEVC encoder and HEVC export fails with "this system has no HEVC encoder" |
 | No GPU video decoder (old GPU, remote desktop, virtual machine) | H.264 through Microsoft's decoder on the processor (backend `mediafoundation`); HEVC through libde265 |
-| GPU encoder MFT refuses the size or is busy | Microsoft's software H.264 MFT, then x264 (the encoder trial picks it as the app does today) |
+| GPU encoder MFT refuses the size or is busy | Microsoft's software H.264 MFT, then FFamp's own H.264 encoder (the encoder trial picks it as the app does today); HEVC fails |
 | Linux without VA-API (no libva, no driver, NVIDIA's driver) | software libraries; nothing is asked from the system but libc, libm and libpthread (libva is only tried with `dlopen`) |
 | Linux without PipeWire or PulseAudio | camera recording without sound |
 
 ## Licences
 
-- FFamp is GPL-3.0-or-later. Every added library is GPL-3.0 compatible: BSD-2/3, Apache-2.0, LGPL-2.1/3-or-later, GPL-2.0-or-later.
+- FFamp is GPL-3.0-or-later. Every added library is GPL-3.0 compatible: BSD-2/3, Apache-2.0, LGPL-2.1/3-or-later.
 - No non-free code: no fdk-aac, no Cisco binary blob, no proprietary codec SDK. Media Foundation and WIC are system libraries
   (the GPL's system library exception).
 - Decoders written from FFmpeg's code (ProRes, DV, FLAC, ALAC, AC-3, H.263) get one line each in `docs/NOTICE.md`, as before.
@@ -127,7 +124,7 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
 
 ## Decisions for the owner
 
-1. **Patent-pooled codecs built from source** (H.264 through FFamp's own decoder and x264, HEVC through libde265 and x265, AAC through
+1. **Patent-pooled codecs built from source** (H.264 through FFamp's own decoder and encoder, HEVC decoding through libde265, AAC through
    FFamp's own decoder and vo-aacenc, AMR through opencore-amr). Built into FFamp they carry the same patent exposure the app already has
    by bundling FFmpeg, which contains all of them. (An alternative once considered for H.264 decode only: download Cisco's OpenH264
    binary on first use, at the cost of a download and of the "nothing extra" goal.) Default in this plan: build from source, as FFmpeg was.
@@ -141,8 +138,8 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
    decodes 8-bit 4:2:0 H.264 on the GPU where a driver loads; every refusal there goes to FFamp's own decoder. On Windows Media
    Foundation comes first (owner decision 2026-11-17, system decoders first on every system; from 2026-11-16 to then FFamp's own decoder
    came first) and FFamp's own decoder takes the streams it refuses or fails on, also mid-stream.
-4. **HEVC software export** costs x265 (4 to 8 MB). Alternative: offer HEVC export only where a hardware encoder exists. Default:
-   ship x265, as the BtbN FFmpeg build does.
+4. **HEVC export** goes through the system encoder only (VideoToolbox, Media Foundation, VA-API later); FFamp has no software HEVC
+   encoder. Where the system has none, the encoder list offers no HEVC.
 5. **HE-AAC v2 (parametric stereo) on Linux.** Decided (2026-11-15): FFmpeg's AAC decoder is ported (LC, HE-AAC, HE-AAC v2), FAAD2
    is gone. It is as close to FFmpeg's output as FFmpeg's own C code is to its SIMD code (RESULTS, round 2).
 6. **NASM on Windows.** Done in round 2 with the owner's go: the portable zip from nasm.us, a build tool only.
@@ -169,7 +166,7 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
 2. Windows decode speed: FFamp's own staging copies from the GPU, pictures split and copied on the pixel crew, no copy for pictures
    that are not kept, one D3D11 device per process, Microsoft's decoders created directly and without their affinity stall.
 3. VA-API on Linux for H.264, HEVC, VP9 and AV1, loaded at run time, tested under WSL with Mesa's d3d12 driver.
-4. MPEG-1/2 (libmpeg2) and Motion JPEG (libjpeg-turbo) on Linux; ProRes, DV and H.263 as own decoders on both systems.
+4. MPEG-1/2 and Motion JPEG (libjpeg-turbo) on Linux; ProRes, DV and H.263 as own decoders on both systems.
 5. Full suites and speed tables (`docs/RESULTS.md`).
 
 ## Round 2, audio (branch `wl-audio`) and FFamp's own H.264 decoder (branch `wl-h264`)
@@ -200,7 +197,7 @@ libraries on Linux. Archive sizes overstate what a link keeps; the app's own lib
 
 ## Review fixes, video (branch `fix-video-517`)
 
-1. Media Foundation only gets the HEVC and MPEG-2 profiles it decodes; libde265 decodes monochrome; libmpeg2 is built for Windows.
+1. Media Foundation only gets the HEVC and MPEG-2 profiles it decodes; libde265 decodes monochrome; MPEG-2 4:2:2 decodes in software on Windows.
 2. VP9 4:4:0, odd-sized VP9 and AV1 kept off WSL's d3d12 VA-API driver, RGB-coded pictures converted as RGB, `mjpa` read as JPEG,
    Microsoft MPEG-4 and WMV7/8 bit-exact on x86-64.
 3. Own decoders for DNxHD/DNxHR, QuickTime Animation, PNG, HAP, Ut Video, FFV1, v210 and uncompressed video (CONVENTIONS).

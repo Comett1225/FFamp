@@ -411,15 +411,24 @@ bool channelOrder() {
 
 bool encoderNames() {
 #if defined(__APPLE__)
-    const std::vector<std::string> wanted = {"h264_videotoolbox", "hevc_videotoolbox", "aac_at", "h264_ffamp"};
+    const std::vector<std::string> wanted = {"h264_videotoolbox", "aac_at", "h264_ffamp"};
 #elif defined(_WIN32)
-    const std::vector<std::string> wanted = {"h264_mf", "hevc_mf", "aac_mf", "aac", "libx264", "h264_ffamp"};
+    const std::vector<std::string> wanted = {"h264_mf", "aac_mf", "aac", "h264_ffamp"};
 #else
-    const std::vector<std::string> wanted = {"libx264", "libx265", "aac", "h264_ffamp"};
+    const std::vector<std::string> wanted = {"aac", "h264_ffamp"};
 #endif
     const std::vector<EncoderInfo> list = encoders();
     for (const std::string& name : wanted)
         if (std::none_of(list.begin(), list.end(), [&](const EncoderInfo& e) { return e.name == name; })) return false;
+    if (std::none_of(list.begin(), list.end(), [](const EncoderInfo& e) { return e.codec == fourcc("hvc1"); })) {
+        EncodeSpec hevc;
+        hevc.width = 320;
+        hevc.height = 240;
+        hevc.timescale = 30;
+        hevc.codec = fourcc("hvc1");
+        std::string error;
+        if (encoderWorks(hevc, &error) || error != "this system has no HEVC encoder") return false;
+    }
     for (const EncoderInfo& e : list) {
         if (e.kind != Kind::Video) continue;
         EncodeSpec spec;

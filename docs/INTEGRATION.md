@@ -81,6 +81,11 @@ data class CaptureMode(val width: Int, val height: Int, val fps: Double)
 `exportVideoSurface` is the step that makes this better than the pipe: the renderer hands over the GPU surface it just drew
 (an IOSurface on macOS, a D3D11 or Vulkan image elsewhere) and the hardware encoder reads it without a read-back.
 
+HEVC export needs a system encoder (VideoToolbox, Media Foundation): FFamp has no software HEVC encoder. `encoders()` lists
+`hevc_videotoolbox` or `hevc_mf` only where the system has one, so a caller offers HEVC only when that entry is there;
+without it, opening an HEVC export fails with "this system has no HEVC encoder". H.264 always has FFamp's own encoder
+(`h264_ffamp`) behind the system one.
+
 ## Order of the switch
 
 The object is added first with FFmpeg behind it on every platform, so callers move one at a time and nothing changes for users. Then

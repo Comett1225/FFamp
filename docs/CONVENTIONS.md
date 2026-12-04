@@ -124,7 +124,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   FFmpeg labels them) and leave it out when the header cannot be read. H.264 and HEVC whose configuration record holds no SPS or PPS
   (parameter sets only inside the stream) are written as `avc3`/`hev1`, not `avc1`/`hvc1`.
 - MP4/MOV stretch the last sample of a video track to the end of `length` (`Writer::trim`) when the track would end earlier, so a held
-  last frame keeps its time with encoders that hand out no packet durations (x264, Media Foundation).
+  last frame keeps its time with encoders that hand out no packet durations (Media Foundation).
 
 ## Presentation delay and file clocks (`Track.delay`)
 
@@ -389,7 +389,6 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   picture; they are shown before that key frame, so they are never the frame asked for.
 - An N-VOP (not coded) shows the last reference picture again; empty AVI placeholder chunks are not decoded at all.
 - Instances share nothing but the constant VLC tables (built once, thread-safe).
-- `src/opt/xvid_decode.cpp` (`ABSENT_XVID`) still compiles but nothing calls it.
 
 ## VC-1: WMV3, WVC1 and WMVA (`src/vc1_*.cpp`, backend `vc1`)
 
@@ -675,9 +674,12 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   allows (35,651,584 samples, 16,888 a side; the profile, chroma format and bit depths come from `hvcC`). Media Foundation accepts
   every HEVC and MPEG-2 stream and then hangs (GPU), waits forever in its drain or gives no pictures (software) on HEVC 4:2:2, 4:4:4,
   monochrome, 12-bit and larger pictures and on MPEG-2 4:2:2, so those go to libde265 and FFamp's MPEG-1/2 decoder from the start.
-- `encoders()` names the encoders `VideoEncoder` and `AacEncoder` really use, under FFmpeg's names for the same job: `h264_mf`,
-  `hevc_mf` and `aac_mf` on Windows (x264, x265 and vo-aacenc behind them where Media Foundation cannot) and `libx264` there too
-  (`software`, for the app's H.264 exports, which keep to the asked rate), `libx264` and `libx265` on Linux, and `aac` for vo-aacenc on both.
+- `encoders()` names the encoders `VideoEncoder` and `AacEncoder` really use, under FFmpeg's names for the same job where FFmpeg has
+  one: `h264_videotoolbox` and `hevc_videotoolbox` on the Mac, `h264_mf` and `hevc_mf` on Windows (each only when the system has an
+  encoder for that format), `aac_mf` on Windows, `aac` for vo-aacenc on Windows and Linux, and `h264_ffamp` (FFamp's own H.264
+  encoder, `software`) on every desktop system. HEVC is encoded only by the system encoder: where the system has none, no HEVC encoder
+  is listed, `VideoEncoder::open` and `encoderWorks` fail with "this system has no HEVC encoder", and `--software` HEVC fails with "no
+  software encoder for this codec". `ffamp encoders` prints the list.
 - Media Foundation on the GPU: each picture's texture is copied into one of three staging textures of FFamp's own and mapped two
   pictures later, so the copy never waits for the GPU (pictures leave the decoder up to two samples later; the drain hands out the
   rest, a reset drops them). One D3D11 device and DXGI device manager serve every Media Foundation decoder of a process (made again
@@ -689,7 +691,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   `IMFShutdown::Shutdown`, so a hardware MFT gives back its session and work-queue threads (`fixcheck mf-released` opens the H.264
   encoder 20 more times and checks the process keeps its handle and thread counts). A hardware (asynchronous) encoder waits for each
   event at most 10 s, and `VideoEncoder::stop` (from any thread) ends that wait at once, so a stalled encoder fails instead of
-  hanging. x264, x265 and SVT-AV1 use one thread less than the logical processors (SVT-AV1: the level of parallelism it picks for
+  hanging. SVT-AV1 uses one thread less than the logical processors (SVT-AV1: the level of parallelism it picks for
   that count), so an export leaves a core for the rest of the system.
 - VA-API on Linux (`src/linux/vaapi*.cpp`, backend `vaapi`): libva and libva-drm are loaded with `dlopen` at the first video open, the
   first render node that initialises is used (Mesa's d3d12 driver under WSL, picked through `GALLIUM_DRIVER`), and any failure falls
@@ -711,9 +713,9 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
 - Software paths: FFamp's own H.264 decoder (below), libde265 (monochrome HEVC comes out as 4:2:0 with neutral chroma, as dav1d's
   monochrome AV1), FFamp's own AAC decoder (`src/aac_*.cpp`: LC, HE-AAC, HE-AAC v2) and
   AC-3/E-AC-3 decoder, opencore-amr (AMR-NB, AMR-WB), mpg123 (MP1, MP2, MP3 on every desktop system: Media Foundation's MP3 decoder
-  places its sound 624 frames later than FFmpeg's), vo-aacenc (priming 1600), x264, x265, libvpx, dav1d, SVT-AV1, liboapv,
-  libopus, libvorbis, LAME, libjpeg-turbo (Linux). MPEG-4 part 2 and MPEG-1/2 video are FFamp's own decoders (xvidcore and libmpeg2
-  are no longer called). libvpx also gives VP9 4:4:0 (profile 1).
+  places its sound 624 frames later than FFmpeg's), vo-aacenc (priming 1600), FFamp's own H.264 encoder, libvpx, dav1d, SVT-AV1,
+  liboapv, libopus, libvorbis, LAME, libjpeg-turbo (Linux). MPEG-4 part 2 and MPEG-1/2 video are FFamp's own decoders. libvpx also
+  gives VP9 4:4:0 (profile 1).
   vo-aacenc swaps any bitrate above 160 kbit/s per channel (or 6 bits per sample per channel, or below 4 kbit/s per channel) for its
   default of about 64 kbit/s per channel, so `openVoAac` clamps the asked bitrate into that range: mono at 192 to 320 kbit/s is
   encoded at 160 kbit/s. AudioToolbox on the Mac gets the highest applicable bitrate at or below the asked one (mono stops at 256).
@@ -737,7 +739,8 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   picture's matrix 0 wins over the container's colour labels (`rgbPlanes`). `decode` writes the planes as ffmpeg's `gbrp`.
 - A frame the stream leaves without colour labels is labelled as VideoToolbox labels it: BT.601 with SMPTE C primaries below 720
   lines, BT.709 from 720 lines. Media Foundation is not used for pictures under 64 pixels wide or high (its decoder returns nothing)
-  nor for encoding frames under 320 x 240 (the GPU encoders undershoot the bitrate and smear such frames); x264 and the H.264 decoder take them.
+  nor for encoding H.264 frames under 320 x 240 (the GPU encoders undershoot the bitrate and smear such frames); FFamp's own H.264
+  encoder and decoder take them. HEVC frames of any size go to Media Foundation, the only HEVC encoder.
   H.264 with more than 8 bits or other than 4:2:0 goes straight to the H.264 decoder (Media Foundation and the VA-API path do not decode it).
 - H.264 (`src/h264`): FFmpeg 9.0.2's H.264 decoder ported in plain C (the library's only C, kept close to FFmpeg's files so its assembly
   and later fixes carry over) over a small libavutil layer (`ffbase.h`, `ffbase.c`), with FFmpeg's frame threads and slice threads
@@ -790,7 +793,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   sequence header with a new size starts again. B-pictures that lead an open GOP with no earlier reference (a file cut there, the
   first pictures after a jump) are handed out as the key picture they lead to, where FFmpeg drops them. Colour comes from the
   sequence display extension; the range is always limited. 4:2:0, 4:2:2 and 4:4:4 come out as they are coded. Details and limits:
-  `docs/MPEG_VIDEO.md`. `src/opt/mpeg2_decode.cpp` (`ABSENT_MPEG2`, libmpeg2) still compiles but nothing calls it.
+  `docs/MPEG_VIDEO.md`.
 - Motion JPEG and JPEG pictures on Linux: libjpeg-turbo (backend `libjpeg-turbo`, `openStillDecoder`), as WIC on Windows: the
   picture's own YCbCr planes (4:2:0, 4:2:2, 4:4:4, 4:1:1; greyscale with neutral 4:2:0 chroma) from `jpeg_read_raw_data`, full
   range, BT.601; RGB and other layouts through BGRX into limited BT.709 4:4:4, as WIC's fallback. libjpeg-turbo fills in the standard
@@ -799,8 +802,8 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   MPEG-1/2 decoder, the same on every processor, and libjpeg-turbo); Windows skips them (Media Foundation and WIC), and every system judges the same files against ffmpeg within
   the suite's floor.
 - Libraries: `third_party/build_linux.sh` (gcc, static, PIC, assembly with nasm) and `third_party/build_windows.sh` (Git Bash in a
-  vcvars64 shell; the libraries build with MSVC, xvidcore with clang-cl, GNU make built from source for x264 and libvpx; NASM from the
-  portable zip of nasm.us on PATH, so x264, x265, dav1d, SVT-AV1, libvpx (x86-64 Windows target) and FFamp's own H.264 decoder build their assembly;
+  vcvars64 shell; the libraries build with MSVC, GNU make built from source for libvpx; NASM from the portable zip of nasm.us on
+  PATH, so dav1d, SVT-AV1, libvpx (x86-64 Windows target) and FFamp's own H.264 decoder build their assembly;
   NASM is a build tool only and never ships). FFamp builds with gcc or clang on Linux and clang-cl on Windows (`libffamp.lib`, so
   the CLI's import library cannot overwrite it; clang's builtins library is linked for 128-bit division). Paths given to FFamp are UTF-8
   on every system (`openFile`, `removeFile`, `renameFile`, `fileBytes` in `src/portable.h`); on Windows the `ffamp` command rebuilds

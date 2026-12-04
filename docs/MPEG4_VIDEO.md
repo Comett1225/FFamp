@@ -1,9 +1,9 @@
 # MPEG-4 Part 2 video (FFamp's own decoder)
 
 `openMpeg4Video(esds, width, height)` in `src/mpeg4v_decode.cpp` decodes MPEG-4 Part 2 (ISO/IEC 14496-2) Simple and
-Advanced Simple Profile, the "DivX 4/5/6 and Xvid" format. It replaces the Xvid wrapper (`src/opt/xvid_decode.cpp`,
-GPL) on every platform: the desktop decoder (`src/desktop/video_decode.cpp`), the Mac decoder (`src/mac/vt_decode.cpp`,
-ahead of VideoToolbox) and the Android software path (`src/android/media_codec.cpp`). `name()` is `ffamp-mpeg4`.
+Advanced Simple Profile, the "DivX 4/5/6 and Xvid" format, on every platform: the desktop decoder
+(`src/desktop/video_decode.cpp`), the Mac decoder (`src/mac/vt_decode.cpp`, ahead of VideoToolbox) and the Android software
+path (`src/android/media_codec.cpp`). `name()` is `ffamp-mpeg4`.
 It is plain C++20 with no system calls, so it builds for Android arm64 as is.
 
 The shared core in `src/mpv.h` / `src/mpv.cpp` (IDCT, VLC tables, half- and quarter-sample motion compensation, frame
@@ -31,8 +31,7 @@ NEWPRED, reduced resolution VOPs, sprite brightness change, more than 8 bits per
 ## Output contract
 
 Each `decode()` call gets one container packet with its presentation stamp. Every VOP in it is decoded at once and its
-picture is handed to the sink with that stamp (decode order, no reordering delay), exactly what the Xvid wrapper did with
-`XVID_LOWDELAY`; the callers key pictures by stamp. `drain()` has nothing left to give. `reset()` forgets the reference
+picture is handed to the sink with that stamp (decode order, no reordering delay); the callers key pictures by stamp. `drain()` has nothing left to give. `reset()` forgets the reference
 pictures (used for seeking). Pictures are I420 8-bit, `width`/`height` from the VOL, chroma `(w+1)/2 x (h+1)/2`.
 
 A damaged macroblock stops the video packet: the rest of it is copied from the previous reference picture (grey for an
@@ -100,8 +99,7 @@ interlaced + matrix, interlaced + quarter-sample (packed), GMC + interlaced + ma
 ## Speed
 
 `ffamp bench <file> --mode sync`, 300 frames. Apple M-series Mac (arm64) against the Homebrew Xvid 1.3 build (no ARM
-assembly), and an x86-64 Linux PC (WSL, GCC) against the Xvid 1.3 static library FFamp linked before (with its x86
-assembly). The new decoder is plain C++ without hand-written SIMD.
+assembly), and an x86-64 Linux PC (WSL, GCC) against the Xvid 1.3 static library (with its x86 assembly). The new decoder is plain C++ without hand-written SIMD.
 
 | file | Mac Xvid | Mac FFamp | x86-64 Xvid | x86-64 FFamp |
 |---|---|---|---|---|

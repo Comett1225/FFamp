@@ -675,13 +675,13 @@ bool systemVideoEncoder(bool hevc) {
 
 std::unique_ptr<SoftEncoder> openPlatformEncoder(const EncodeSpec& spec, std::string* error) {
     if (!mediaFoundation() || std::getenv("FFAMP_NO_SYSTEM_ENCODER")) return nullptr;
-    if (int64_t(spec.width) * spec.height < 320 * 240) return nullptr;
+    if (!spec.hevc && int64_t(spec.width) * spec.height < 320 * 240) return nullptr;
     for (bool hardware : {true, false}) {
         auto encoder = std::make_unique<MfVideoEncoder>();
         encoder->spec = spec;
         if (encoder->open(hardware)) return encoder;
     }
-    if (error) *error = spec.hevc ? "the system has no HEVC encoder" : "the system H.264 encoder refused these settings";
+    if (error) *error = !spec.hevc ? "the system H.264 encoder refused these settings" : systemVideoEncoder(true) ? "the system HEVC encoder refused these settings" : "this system has no HEVC encoder";
     return nullptr;
 }
 

@@ -26,7 +26,7 @@
 
 | Command | What it does |
 |---|---|
-| `compress <in> <out> [--start s --end s] [--size WxH \| --fit WxH] [--fps N \| N.NN \| N/D] [--codec h264\|hevc\|av1\|vp9] [--bitrate bits] [--audio copy\|aac\|none] [--audio-bitrate bits] [--software]` | decode, cut, scale, change the frame rate, encode (`--software`: x264/x265 instead of the system encoder) |
+| `compress <in> <out> [--start s --end s] [--size WxH \| --fit WxH] [--fps N \| N.NN \| N/D] [--codec h264\|hevc\|av1\|vp9] [--bitrate bits] [--audio copy\|aac\|none] [--audio-bitrate bits] [--software]` | decode, cut, scale, change the frame rate, encode (`--software`: FFamp's own H.264 encoder instead of the system encoder; HEVC has no software encoder) |
 | `trim <in> <out> --start s --end s` | stream copy between two times |
 | `extract-audio <in> <out> [--aac \| --mp3] [--bitrate bits]` | copy the first sound track, or re-encode it |
 | `reverse <in> <out.mp4> [--start s --end s] [--bitrate bits] [--audio-bitrate bits] [--memory megabytes]` | picture and sound backwards into H.264 + AAC |

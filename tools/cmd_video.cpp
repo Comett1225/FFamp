@@ -1,6 +1,7 @@
 #include "cli.h"
 #include "../src/mpv.h"
 #include "absent/capture.h"
+#include "absent/encoders.h"
 #include "absent/probe.h"
 #include <algorithm>
 #include <cmath>
@@ -481,7 +482,13 @@ int idct1180(const Args&) {
     return all ? 0 : 1;
 }
 
+int listEncoders(const Args&) {
+    for (const EncoderInfo& e : encoders()) printf("%s %s %s %s\n", e.name.c_str(), fourccText(e.codec).c_str(), e.kind == Kind::Video ? "video" : "audio", e.hardware ? "hardware" : "software");
+    return 0;
+}
+
 Register idct1180Command("idct1180", idct1180);
+Register encodersCommand("encoders", listEncoders);
 Register probeCommand("probe", probe);
 Register decodeCommand("decode", decode);
 Register framesCommand("frames", frames);

@@ -170,8 +170,10 @@ struct Config {
     bool bframes = false;
     int threads = 1;
     int speed = 1;
+    double treeStrength = 2.0;
     Color color{true};
     std::function<void(const Plane&, const Plane&, const Plane&)> recon;
+    std::function<void(const std::string&)> log;
 };
 
 struct Params {
@@ -180,6 +182,7 @@ struct Params {
     int level = 40;
     int frameNumBits = 4;
     int maxVmv = 512;
+    int vmvLimit = 0;
     bool transform8 = true;
 };
 
@@ -193,6 +196,7 @@ public:
     bool encode(const uint8_t* const planes[3], const size_t strides[3], int64_t pts, const std::function<void(Packet&&)>& sink);
     bool finish(const std::function<void(Packet&&)>& sink);
     std::vector<uint8_t> avcConfig() const;
+    std::string stats() const;
     struct Impl;
 
 private:
@@ -223,6 +227,7 @@ void buildQuantTables();
 
 int sad(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h);
 int satd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h);
+int sa8d(const uint8_t* a, int as, const uint8_t* b, int bs);
 uint64_t ssd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h);
 
 void halfPlanes(const Plane& full, Plane* half, int fromRow, int toRow);

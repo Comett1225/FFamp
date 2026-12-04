@@ -45,6 +45,7 @@ int main(int argc, char** argv) {
         else if (a == "--speed") config.speed = atoi(next());
         else if (a == "--recon") reconPath = next();
         else if (a == "--bframes") config.bframes = true;
+        else if (a == "--tree") config.treeStrength = atof(next());
     }
     FILE* in = fopen(inPath, "rb");
     FILE* out = fopen(outPath, "wb");
@@ -57,6 +58,7 @@ int main(int argc, char** argv) {
             for (int r = 0; r < height / 2; ++r) fwrite(v.at(0, r), 1, size_t(width / 2), recon);
         };
     }
+    if (getenv("H264ENC_TRACE")) config.log = [](const std::string& line) { fprintf(stderr, "%s\n", line.c_str()); };
     avc::Encoder encoder;
     std::string error;
     if (!encoder.open(config, &error)) {
@@ -97,6 +99,7 @@ int main(int argc, char** argv) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
     const double fps = config.fps > 0 ? config.fps : 30;
     fprintf(stderr, "frames %ld bytes %zu kbps %.1f encode_fps %.2f\n", frames, bytes, frames ? bytes * 8.0 * fps / frames / 1000.0 : 0.0, frames / seconds);
+    if (getenv("H264ENC_STATS")) fprintf(stderr, "%s\n", encoder.stats().c_str());
     fclose(in);
     fclose(out);
     if (recon) fclose(recon);

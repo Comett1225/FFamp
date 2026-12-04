@@ -55,6 +55,10 @@ cases.append(("noise", "testsrc2=size=640x360:rate=30,noise=alls=30:allf=t", "64
 cases.append(("noise", "testsrc2=size=640x360:rate=30,noise=alls=30:allf=t", "640x360", 6, ["--qp", "0"]))
 cases.append(("noise", "testsrc2=size=640x360:rate=30,noise=alls=30:allf=t", "640x360", 6, ["--qp", "51"]))
 cases.append(("pan", "testsrc2=size=1920x1080:rate=30,scroll=h=0.003:v=0.002,crop=1280:720:7:3", "1280x720", 12, ["--qp", "26"]))
+cases.append(("abr", "testsrc2=size=640x360:rate=30,noise=alls=8:allf=t", "640x360", 40, ["--bitrate", "800000", "--key", "15", "--threads", "4"]))
+cases.append(("abr", "mandelbrot=size=642x362:rate=30", "642x362", 40, ["--bitrate", "300000", "--key", "8", "--threads", "8"]))
+cases.append(("abr", "testsrc2=size=1280x720:rate=30", "1280x720", 30, ["--bitrate", "6000000", "--key", "30", "--threads", "3"]))
+cases.append(("abr", "life=size=320x240:rate=30:mold=10:ratio=0.5", "320x240", 30, ["--bitrate", "200000", "--key", "1"]))
 if len(sys.argv) > 4:
     cases = [c for c in cases if c[0] == sys.argv[4]]
 failed = 0

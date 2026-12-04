@@ -421,6 +421,36 @@ int satd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
     return total;
 }
 
+int sa8d(const uint8_t* a, int as, const uint8_t* b, int bs) {
+    int d[64];
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x) d[y * 8 + x] = a[y * as + x] - b[y * bs + x];
+    for (int y = 0; y < 8; ++y) {
+        int* r = d + y * 8;
+        for (int step = 1; step < 8; step <<= 1)
+            for (int i = 0; i < 8; i += step * 2)
+                for (int j = i; j < i + step; ++j) {
+                    const int u = r[j], v = r[j + step];
+                    r[j] = u + v;
+                    r[j + step] = u - v;
+                }
+    }
+    int sum = 0;
+    for (int x = 0; x < 8; ++x) {
+        int c[8];
+        for (int y = 0; y < 8; ++y) c[y] = d[y * 8 + x];
+        for (int step = 1; step < 8; step <<= 1)
+            for (int i = 0; i < 8; i += step * 2)
+                for (int j = i; j < i + step; ++j) {
+                    const int u = c[j], v = c[j + step];
+                    c[j] = u + v;
+                    c[j + step] = u - v;
+                }
+        for (int y = 0; y < 8; ++y) sum += std::abs(c[y]);
+    }
+    return (sum + 2) >> 2;
+}
+
 uint64_t ssd(const uint8_t* a, int as, const uint8_t* b, int bs, int w, int h) {
     uint64_t s = 0;
     for (int y = 0; y < h; ++y)

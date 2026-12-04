@@ -20,6 +20,38 @@ struct MbCoeffs {
 };
 
 
+struct Lowres {
+    Plane luma;
+    std::vector<int32_t> intra, inter;
+    std::vector<int16_t> mv;
+    std::vector<int64_t> rowCost, rowIntra;
+    int64_t intraSum = 0;
+    int64_t interSum = 0;
+};
+
+void buildLowres(const Source& src, Lowres& low, int mbWidth, int mbHeight);
+void analyseLowres(Lowres& cur, const Lowres* prev, int mbWidth, int mbHeight);
+void macroblockTree(const std::vector<const Lowres*>& frames, const std::vector<bool>& intra, int mbWidth, int mbHeight, double strength, std::vector<int8_t>& offsets);
+
+struct FrameJob {
+    Source* src = nullptr;
+    Frame* recon = nullptr;
+    Frame* ref = nullptr;
+    bool idr = false;
+    bool pSlice = false;
+    int qp = 26;
+    int frameNum = 0;
+    int poc = 0;
+    int idrId = 0;
+    int64_t bits = 0;
+    double cap = 0;
+    double predicted = 0;
+    double meanQp = 0;
+    const Lowres* low = nullptr;
+    std::vector<int8_t> qpOffsets;
+    std::vector<uint8_t> nal;
+};
+
 struct MbContext {
     const MbState* left = nullptr;
     const MbState* top = nullptr;
@@ -45,6 +77,17 @@ void writeMacroblock(C& c, const MbContext& ctx, const MbState& m, const MbCoeff
 
 extern template void writeMacroblock<Cabac>(Cabac&, const MbContext&, const MbState&, const MbCoeffs&, bool, SliceState&, bool);
 extern template void writeMacroblock<CabacCost>(CabacCost&, const MbContext&, const MbState&, const MbCoeffs&, bool, SliceState&, bool);
+
+class MbEncoder {
+public:
+    MbEncoder(const Params& params, int speed);
+    ~MbEncoder();
+    void encode(FrameJob& job, int mbx, int mby, int qp, const Cabac& cabac, const SliceState& slice, MbCoeffs& k);
+    struct Work;
+
+private:
+    std::unique_ptr<Work> w;
+};
 
 int quantize4x4(int16_t* levels, const int16_t* coef, int qp, bool intra, int deadzoneShift);
 int quantize8x8(int16_t* levels, const int16_t* coef, int qp, bool intra);

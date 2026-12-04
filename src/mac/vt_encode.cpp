@@ -206,7 +206,9 @@ std::unique_ptr<VideoEncoder> VideoEncoder::open(const EncodeSpec& spec, std::st
     if (!e.spec.hevc && e.spec.codec != fourcc("avc1")) return fail("video codec not supported by this encoder");
     auto software = [&]() -> std::unique_ptr<VideoEncoder> {
         std::string problem;
-        e.soft = e.spec.hevc ? openX265(e.spec, &problem) : openX264(e.spec, &problem);
+        if (e.spec.hevc) e.soft = openX265(e.spec, &problem);
+        else e.soft = openOwnH264(e.spec, &problem);
+        if (!e.soft && !e.spec.hevc) e.soft = openX264(e.spec, &problem);
         if (!e.soft) return fail(spec.software ? "no software encoder for this codec" : "the system video encoder is not available for this size or codec");
         e.backend = e.soft->name();
         e.config = e.soft->config();

@@ -9,6 +9,7 @@ std::vector<EncoderInfo> encoders() {
     list.push_back({"h264_videotoolbox", fourcc("avc1"), Kind::Video, true});
     list.push_back({"hevc_videotoolbox", fourcc("hvc1"), Kind::Video, true});
     list.push_back({"aac_at", fourcc("mp4a"), Kind::Audio, false});
+    list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
 #ifdef ABSENT_X264
     list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});
 #endif
@@ -19,10 +20,12 @@ std::vector<EncoderInfo> encoders() {
     list.push_back({"h264_mf", fourcc("avc1"), Kind::Video, true});
     list.push_back({"hevc_mf", fourcc("hvc1"), Kind::Video, true});
     list.push_back({"aac_mf", fourcc("mp4a"), Kind::Audio, false});
+    list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
 #ifdef ABSENT_X264
     list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});
 #endif
 #elif !defined(__ANDROID__)
+    list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
 #ifdef ABSENT_X264
     list.push_back({"libx264", fourcc("avc1"), Kind::Video, false});
 #endif

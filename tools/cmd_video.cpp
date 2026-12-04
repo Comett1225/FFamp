@@ -346,6 +346,8 @@ int transcode(const Args& args) {
     spec.keyInterval = int(args.number("gop", long(spec.fps + 0.5)));
     spec.codec = codec;
     spec.speed = int(args.number("speed", -1));
+    spec.reorder = !args.has("no-reorder");
+    spec.software = args.has("software");
     auto encoder = VideoEncoder::open(spec, &error);
     if (!encoder) return fail(error);
     auto writer = openOutput(args.plain[1], &error);

@@ -17,5 +17,6 @@ mkdir -p $O/h264enc_fixes
 check "encoder-names lists h264_ffamp, every listed video encoder works, and HEVC without a listed encoder fails cleanly" $A fixcheck encoder-names $O/h264enc_fixes fixtures
 if [ "$SYSTEM" = Windows ]; then
     check "with the hardware encoder lookup failing (FFAMP_FAIL_HARDWARE_MFT) h264_mf is not listed: no software H.264 MFT stands in for the GPU's" eval "FFAMP_FAIL_HARDWARE_MFT=1 $A encoders > $O/mft_fail.txt && grep -q '^h264_ffamp ' $O/mft_fail.txt && ! grep -q '^h264_mf ' $O/mft_fail.txt"
+    check "and hevc_mf, when a software HEVC MFT keeps it listed, is marked software, not hardware" eval "! grep -q '^hevc_mf .* hardware' $O/mft_fail.txt"
     check "and 640x360 H.264 then goes to FFamp's own encoder" eval "head -c 1036800 /dev/zero | FFAMP_FAIL_HARDWARE_MFT=1 $A encode $O/mft_fail.mp4 --video - --size 640x360 --frames 3 --codec h264 2>&1 | grep -q ' with ffamp-h264 '"
 fi

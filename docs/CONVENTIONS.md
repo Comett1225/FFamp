@@ -678,7 +678,8 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   monochrome, 12-bit and larger pictures and on MPEG-2 4:2:2, so those go to libde265 and FFamp's MPEG-1/2 decoder from the start.
 - `encoders()` names the encoders `VideoEncoder` and `AacEncoder` really use, under FFmpeg's names for the same job where FFmpeg has
   one: `h264_videotoolbox` and `hevc_videotoolbox` on the Mac, `h264_mf` and `hevc_mf` on Windows (each only when the system has an
-  encoder for that format), `aac_mf` on Windows, `aac` for vo-aacenc on Windows and Linux, and `h264_ffamp` (FFamp's own H.264
+  encoder for that format; `hevc_mf` is marked `hardware` only when a hardware HEVC MFT exists, else it is a system software
+  encoder such as the HEVC Video Extensions'), `aac_mf` on Windows, `aac` for vo-aacenc on Windows and Linux, and `h264_ffamp` (FFamp's own H.264
   encoder, `software`) on every desktop system. HEVC is encoded only by the system encoder: where the system has none, no HEVC encoder
   is listed, `VideoEncoder::open` and `encoderWorks` fail with "this system has no HEVC encoder", and `--software` HEVC fails with "no
   software encoder for this codec". `ffamp encoders` prints the list.

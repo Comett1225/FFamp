@@ -924,7 +924,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
         d.backend = d.soft->name();
         return decoder;
     }
-    if (part2 && (d.soft = openXvid(config, track.width, track.height))) {
+    if (part2 && (d.soft = openMpeg4Video(config, track.width, track.height))) {
         d.backend = d.soft->name();
         return decoder;
     }

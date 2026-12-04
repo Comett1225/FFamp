@@ -402,7 +402,9 @@ if __name__ == "__main__":
     extra = ["--software"] if "--software" in rest else []
     if "--xvid-idct" in rest:
         JUDGE = ["-idct", "xvid"]
-    rest = [r for r in rest if r not in ("--software", "--xvid-idct")]
+    if "--float-idct" in rest:
+        JUDGE = ["-idct", "faani"]
+    rest = [r for r in rest if r not in ("--software", "--xvid-idct", "--float-idct")]
     if kind == "decode":
         ok = decode(rest[0], float(rest[1]) if len(rest) > 1 else 0, extra)
     elif kind == "seek":

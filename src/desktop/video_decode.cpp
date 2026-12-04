@@ -546,8 +546,8 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     } else if (h263) {
         d.soft = openH263(error);
     } else if (part2) {
-        d.soft = openXvid(config, track.width, track.height);
-        if (!d.soft) return fail("MPEG-4 part 2 video needs xvidcore, which was not found when building");
+        d.soft = openMpeg4Video(config, track.width, track.height);
+        if (!d.soft) return fail("cannot open the MPEG-4 part 2 video decoder");
     } else if (jpeg) {
         d.soft = openStillDecoder(error);
         d.shape.color = Color();

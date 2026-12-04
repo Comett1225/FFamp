@@ -23,4 +23,10 @@ $C wrap $T/gmc.bin xvid_gmc.avi 160 120 25
 $F $I -pix_fmt yuv420p -f rawvideo - | $T/xvid_encode 176 144 25 30 $T/fields.bin bf=2 interlaced matrix packed
 $C wrap $T/fields.bin xvid_interlaced.avi 176 144 25
 $F -i xvid_gmc.avi -c copy -f m4v xvid_gmc.m4v
+$F $V $L -ps 250 lavc_packets.mp4
+$F $V -c:v mpeg4 -q:v 4 -g 12 -bf 2 -mpeg_quant 1 lavc_defmat.mkv
+$F $I -pix_fmt yuv420p -f rawvideo - | $T/xvid_encode 176 144 25 30 $T/iqpel.bin bf=2 interlaced qpel packed q=6
+$C wrap $T/iqpel.bin xvid_iqpel.avi 176 144 25
+$F -f lavfi -i "testsrc2=size=352x288:rate=25,rotate=a=t*0.4:ow=176:oh=144" -frames:v 30 -pix_fmt yuv420p -f rawvideo - | $T/xvid_encode 176 144 25 30 $T/gmcil.bin bf=2 gmc interlaced matrix q=6
+$C wrap $T/gmcil.bin xvid_gmc_ilace.avi 176 144 25
 rm -r $T

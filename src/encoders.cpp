@@ -3,6 +3,10 @@
 
 namespace absent {
 
+#ifdef _WIN32
+bool systemVideoEncoder(bool hevc);
+#endif
+
 std::vector<EncoderInfo> encoders() {
     std::vector<EncoderInfo> list;
 #ifdef __APPLE__
@@ -17,8 +21,8 @@ std::vector<EncoderInfo> encoders() {
     list.push_back({"libx265", fourcc("hvc1"), Kind::Video, false});
 #endif
 #elif defined(_WIN32)
-    list.push_back({"h264_mf", fourcc("avc1"), Kind::Video, true});
-    list.push_back({"hevc_mf", fourcc("hvc1"), Kind::Video, true});
+    if (systemVideoEncoder(false)) list.push_back({"h264_mf", fourcc("avc1"), Kind::Video, true});
+    if (systemVideoEncoder(true)) list.push_back({"hevc_mf", fourcc("hvc1"), Kind::Video, true});
     list.push_back({"aac_mf", fourcc("mp4a"), Kind::Audio, false});
     list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
 #ifdef ABSENT_X264

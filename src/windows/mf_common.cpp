@@ -36,6 +36,21 @@ bool comReady() {
 
 bool d3dEnabled() { return !std::getenv("FFAMP_NO_GPU_DECODE"); }
 
+bool transformExists(const GUID& category, const GUID& major, const GUID& input, const GUID& output) {
+    const MediaFoundation* mf = mediaFoundation();
+    if (!mf || !comReady()) return false;
+    MFT_REGISTER_TYPE_INFO in{major, input}, out{major, output};
+    for (UINT32 flags : {UINT32(MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_ASYNCMFT), UINT32(MFT_ENUM_FLAG_SYNCMFT)}) {
+        IMFActivate** list = nullptr;
+        UINT32 count = 0;
+        if (FAILED(mf->enumerate(category, flags | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER, &in, &out, &list, &count))) continue;
+        for (UINT32 i = 0; i < count; ++i) list[i]->Release();
+        CoTaskMemFree(list);
+        if (count) return true;
+    }
+    return false;
+}
+
 ComPtr<IMFTransform> findTransform(const GUID& category, const GUID& major, const GUID& input, const GUID& output, bool hardware, std::string* name) {
     const MediaFoundation* mf = mediaFoundation();
     if (!mf || !comReady()) return nullptr;

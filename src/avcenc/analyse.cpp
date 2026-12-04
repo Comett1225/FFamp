@@ -797,7 +797,8 @@ void MbEncoder::Work::intraCandidates(int bestInter) {
             save(snap4);
         }
     }
-    std::sort(options, options + count, [](const Option& a, const Option& b) { return a.cost < b.cost; });
+    for (int i = 1; i < count; ++i)
+        for (int j = i; j > 0 && options[j].cost < options[j - 1].cost; --j) std::swap(options[j], options[j - 1]);
     const int tries = speed == 0 ? count : speed == 1 ? std::min(count, 2) : 1;
     for (int i = 0; i < tries; ++i) {
         const Option& o = options[i];

@@ -46,6 +46,9 @@ int main(int argc, char** argv) {
         else if (a == "--recon") reconPath = next();
         else if (a == "--bframes") config.bframes = true;
         else if (a == "--tree") config.treeStrength = atof(next());
+        else if (a == "--primaries") config.color.primaries = atoi(next());
+        else if (a == "--transfer") config.color.transfer = atoi(next());
+        else if (a == "--matrix") config.color.matrix = atoi(next());
     }
     FILE* in = fopen(inPath, "rb");
     FILE* out = fopen(outPath, "wb");

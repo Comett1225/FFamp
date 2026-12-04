@@ -60,7 +60,9 @@ std::unique_ptr<VideoEncoder> VideoEncoder::open(const EncodeSpec& spec, std::st
     else {
         std::string problem;
         if (!spec.software) e.soft = openPlatformEncoder(e.spec, &problem);
-        if (!e.soft) e.soft = e.spec.hevc ? openX265(e.spec, &problem) : openX264(e.spec, &problem);
+        if (!e.soft && e.spec.hevc) e.soft = openX265(e.spec, &problem);
+        if (!e.soft && !e.spec.hevc) e.soft = openOwnH264(e.spec, &problem);
+        if (!e.soft && !e.spec.hevc) e.soft = openX264(e.spec, &problem);
         if (!e.soft && error) *error = problem;
     }
     if (!e.soft) return nullptr;

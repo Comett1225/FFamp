@@ -14,6 +14,8 @@ DNxHD), and on computers as the experimental media reader (Settings > Playback >
 - H.264 and HEVC decoding through VideoToolbox, frames stay on the GPU (IOSurface, Metal-ready).
 - Frame-exact seeking to any frame.
 - H.264 and HEVC encoding through VideoToolbox, AAC through AudioToolbox, Opus through libopus when it is installed.
+- FFamp's own H.264 software encoder (`src/avcenc`, written from ITU-T H.264, `docs/H264_ENCODER.md`): High profile, CABAC, frame
+  threads, NEON and SSE2/AVX2; used where no system encoder is available and for `--software`.
 - VC-1 (Windows Media Video 9: `WMV3` with Complex profile and its X8 intra pictures, `WVC1`, `WMVA`) through FFamp's own software
   decoder, based on FFmpeg's (`docs/NOTICE.md`).
 - Microsoft MPEG-4 v1 to v3 (`MPG4`, `MP42`, `MP43`, the DivX 3 AVIs), Windows Media Video 7 and 8 (`WMV1`, `WMV2`, with X8 intra
@@ -58,6 +60,7 @@ is linked; parts based on FFmpeg are listed in `docs/NOTICE.md`.
     src/vc1_*.cpp            VC-1 decoder (based on FFmpeg's, see docs/NOTICE.md)
     src/h263.*, msmpeg4*.cpp Microsoft MPEG-4 v1 to v3, WMV7 and WMV8 on the shared H.263-family core (based on FFmpeg's)
     src/intrax8.*            X8 intra pictures of WMV8 and VC-1 Complex profile (based on FFmpeg's)
+    src/avcenc/              FFamp's own H.264 encoder (written from ITU-T H.264, docs/H264_ENCODER.md)
     src/mac/                 VideoToolbox and AudioToolbox back end
     src/desktop/             Windows and Linux: decoder, encoder, scaler, GIF reader on CPU frames
     src/windows/             Media Foundation and WIC back end

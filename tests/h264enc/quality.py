@@ -7,8 +7,8 @@ import time
 
 import numpy as np
 
-bench = os.environ.get("BENCH", "/Volumes/KINGSTON/codecs55/build-h264enc/h264enc_bench")
-work = os.environ.get("WORK", "/Volumes/KINGSTON/codecs55/h264data/quality")
+bench = os.environ.get("BENCH", "../build/h264enc_bench")
+work = os.environ.get("WORK", "out/h264enc_quality")
 os.makedirs(work, exist_ok=True)
 
 clips = {
@@ -17,7 +17,7 @@ clips = {
     "mandelbrot": ("lavfi", "mandelbrot=size={s}:rate=30"),
     "life": ("lavfi", "life=size={s}:rate=30:mold=10:ratio=0.3:death_color=#202060:life_color=#e0c040"),
     "perlin": ("lavfi", "perlin=size={s}:rate=30:octaves=6:persistence=0.6:xscale=3:yscale=3:tscale=0.4:random_mode=ken,scroll=h=0.0015:v=0.001,noise=alls=6:allf=t"),
-    "motion": ("file", "/Users/jd/Documents/AI_work/am-50-palette/testdata/media/test-video.mp4"),
+    "motion": ("file", os.environ.get("MOTION_CLIP", "")),
 }
 
 

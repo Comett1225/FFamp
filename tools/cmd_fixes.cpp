@@ -411,11 +411,11 @@ bool channelOrder() {
 
 bool encoderNames() {
 #if defined(__APPLE__)
-    const std::vector<std::string> wanted = {"h264_videotoolbox", "hevc_videotoolbox", "aac_at"};
+    const std::vector<std::string> wanted = {"h264_videotoolbox", "hevc_videotoolbox", "aac_at", "h264_ffamp"};
 #elif defined(_WIN32)
-    const std::vector<std::string> wanted = {"h264_mf", "hevc_mf", "aac_mf", "aac", "libx264"};
+    const std::vector<std::string> wanted = {"h264_mf", "hevc_mf", "aac_mf", "aac", "libx264", "h264_ffamp"};
 #else
-    const std::vector<std::string> wanted = {"libx264", "libx265", "aac"};
+    const std::vector<std::string> wanted = {"libx264", "libx265", "aac", "h264_ffamp"};
 #endif
     const std::vector<EncoderInfo> list = encoders();
     for (const std::string& name : wanted)

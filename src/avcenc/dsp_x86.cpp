@@ -18,7 +18,7 @@ namespace absent::avc {
 namespace {
 
 bool hasAvx2() {
-    unsigned a = 0, b = 0, c = 0, d = 0;
+    unsigned b = 0, c = 0;
 #if defined(_MSC_VER)
     int r[4];
     __cpuid(r, 0);
@@ -30,6 +30,7 @@ bool hasAvx2() {
     __cpuidex(r, 7, 0);
     b = unsigned(r[1]);
 #else
+    unsigned a = 0, d = 0;
     if (__get_cpuid_max(0, nullptr) < 7) return false;
     __get_cpuid(1, &a, &b, &c, &d);
     if (!(c & (1u << 27)) || !(c & (1u << 28))) return false;

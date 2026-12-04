@@ -815,7 +815,8 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     const bool part2 = codec == fourcc("mp4v") && track.configType == fourcc("esds");
     const bool jpeg = codec == fourcc("jpeg");
     const bool tape = (codec >> 16) == 0x6476;
-    const bool older = jpeg || tape || codec == fourcc("mp1v") || codec == fourcc("mp2v") || codec == fourcc("h263");
+    const bool mpeg = codec == fourcc("mp1v") || codec == fourcc("mp2v");
+    const bool older = jpeg || tape || mpeg || codec == fourcc("h263");
     const bool own = ownVideoName(codec) != nullptr;
     if (!h264 && !hevc && !vp9 && !vp8 && !av1 && !prores && !apv && !part2 && !older && !vc1 && !msmpeg4 && !own) return fail("video codec not supported by this decoder");
     if ((h264 || hevc) && track.config.empty()) return fail("track is empty");
@@ -891,7 +892,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
 
     auto softly = [&]() -> std::unique_ptr<VideoDecoder> {
         if (track.alpha && (vp8 || vp9)) d.softMask = openVpxDecoder(vp8, nullptr);
-        d.soft = own ? openOwnVideo(track, error) : jpeg ? openStillDecoder(error) : apv ? openApvDecoder(error) : av1 ? openDav1d(int(d.ahead), error) : openVpxDecoder(vp8, error);
+        d.soft = own ? openOwnVideo(track, error) : mpeg ? openMpegVideo(track.config, error) : jpeg ? openStillDecoder(error) : apv ? openApvDecoder(error) : av1 ? openDav1d(int(d.ahead), error) : openVpxDecoder(vp8, error);
         if (!d.soft) return nullptr;
         if (av1) d.ahead += d.ahead / 2;
         if (jpeg) {
@@ -917,7 +918,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
         const VideoInfo info = videoInfo(track.configType, config);
         if (software || std::getenv("FFAMP_OWN_H264") || info.interlaced || info.chroma != 1 || info.bitDepth > 8 || info.bitDepthChroma > 8) return ownH264();
     }
-    if (own || vp8 || apv || (vp9 && track.alpha) || (software && (vp9 || av1)) || (jpeg && !(d.shape.chromaX && d.shape.chromaY))) return softly();
+    if (own || vp8 || apv || (vp9 && track.alpha) || (software && (vp9 || av1 || mpeg)) || (jpeg && !(d.shape.chromaX && d.shape.chromaY))) return softly();
     if (vc1 || msmpeg4) {
         d.soft = vc1 ? openVc1(codec, config, track.width, track.height, error) : openMsmpeg4(codec, config, track.width, track.height, error);
         if (!d.soft) return nullptr;
@@ -967,7 +968,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     d.attributes = picture;
     if (status != noErr) {
         d.session = nullptr;
-        if (vp9 || av1) return softly();
+        if (vp9 || av1 || mpeg) return softly();
         if (h264) return ownH264();
         if (part2) return fail("this MPEG-4 video uses Advanced Simple Profile tools (B-frames, quarter-pixel motion or custom matrices) that the system decoder cannot play");
         return fail("the system video decoder refused this stream");

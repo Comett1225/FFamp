@@ -61,7 +61,7 @@ done
 vf_make m2_422.mkv "testsrc2=size=720x480:rate=30000/1001" -t 0.5 -c:v mpeg2video -q:v 3 -bf 2 -pix_fmt yuv422p
 vf_make m2_422.mov "testsrc2=size=1280x720:rate=25" -t 0.5 -c:v mpeg2video -q:v 3 -bf 2 -pix_fmt yuv422p
 for f in m2_422.mkv m2_422.mov; do check "MPEG-2 4:2:2 $f: every picture within 50 dB of ffmpeg" python3 comparex.py decode $VF/$f 50; done
-if [ "$SYSTEM" = Windows ]; then check "MPEG-2 4:2:2 goes to libmpeg2, not Media Foundation" vf_backend m2_422.mkv libmpeg2; fi
+if [ "$SYSTEM" = Windows ]; then check "MPEG-2 4:2:2 goes to ffamp-mpeg2, not Media Foundation" vf_backend m2_422.mkv ffamp-mpeg2; fi
 
 vf_make dnxhd_1080.mov "testsrc2=size=1920x1080:rate=25" -t 0.2 -c:v dnxhd -b:v 36M -pix_fmt yuv422p
 while read name pix alpha opts; do

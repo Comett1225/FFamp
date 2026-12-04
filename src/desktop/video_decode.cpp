@@ -572,7 +572,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
                 return dav1d;
             }
             if (vp8 || vp9) return openVpxDecoder(vp8, why);
-            if (mpeg) return openMpeg2(config, why);
+            if (mpeg) return openMpegVideo(config, why);
             if (!h264) return openDe265(config, why);
             uint32_t led = 0;
             return openH264(config, why, [&d, &led](std::vector<uint8_t>& bytes) {

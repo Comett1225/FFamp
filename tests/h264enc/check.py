@@ -5,6 +5,7 @@ import sys
 bench = sys.argv[1]
 work = sys.argv[2]
 os.makedirs(work, exist_ok=True)
+ffmpeg = os.environ.get("FFMPEG", "ffmpeg")
 
 
 def run(cmd):
@@ -14,7 +15,7 @@ def run(cmd):
 def make(source, size, frames, path):
     if os.path.exists(path):
         return
-    r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", source, "-s", size,
+    r = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", source, "-s", size,
              "-frames:v", str(frames), "-pix_fmt", "yuv420p", "-f", "rawvideo", path])
     if r.returncode:
         raise SystemExit(r.stderr)
@@ -29,7 +30,7 @@ def exact(name, source, size, frames, extra):
     r = run([bench, clip, size, out, "--recon", rec] + extra)
     if r.returncode:
         return f"FAIL encode {r.stderr.strip()}"
-    r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", out, "-f", "rawvideo", "-pix_fmt", "yuv420p", dec])
+    r = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", out, "-f", "rawvideo", "-pix_fmt", "yuv420p", dec])
     if r.returncode:
         return f"FAIL decode {r.stderr.strip()[:200]}"
     a = open(rec, "rb").read()

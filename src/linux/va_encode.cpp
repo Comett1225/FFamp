@@ -1067,7 +1067,7 @@ std::unique_ptr<SoftEncoder> openVaapiEncoder(const EncodeSpec& spec, std::strin
     auto encoder = std::make_unique<VaEncoder>();
     std::string why;
     if (encoder->open(spec, why)) return encoder;
-    if (error) *error = "VA-API: " + why;
+    if (error) *error = spec.hevc && !systemVideoEncoder(true) ? std::string("this system has no HEVC encoder") : "VA-API: " + why;
     return nullptr;
 }
 

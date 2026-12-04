@@ -145,7 +145,7 @@ echo "== videox: MPEG-1/2 through FFamp's own decoder against ffmpeg (every syst
 MD="testsrc2=size=720x576:rate=25,noise=alls=12:allf=t"
 MH="testsrc2=size=1920x1080:rate=25,noise=alls=12:allf=t"
 mv_make() { [ -f $O/$1 ] || $F -f lavfi -i "$2" "${@:3}" $O/$1; }
-mv_own() { $A videoinfo $O/$1 $3 | grep -q "backend $2 "; }
+mv_own() { $A videoinfo $O/$1 ${3:-} | grep -q "backend $2 "; }
 mv_cut() { $A decode $O/mv_cut.mkv --software > /dev/null && [ "$($A frames $O/mv_cut.mkv --list 0 --software | md5)" = "$($A frames $O/mv_cut.mkv --list 3 --software | md5)" ]; }
 mv_colour() { $A videoinfo $O/mv_mpeg2_colour.avi --software | grep -q "size 720x576 .* primaries 1 transfer 1 matrix 1 "; }
 mv_make mv_mpeg1.mov "$MD" -frames:v 30 -c:v mpeg1video -q:v 4 -g 12 -bf 2

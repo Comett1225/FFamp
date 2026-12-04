@@ -10,6 +10,7 @@ import numpy as np
 bench = os.environ.get("BENCH", "../build/h264enc_bench")
 work = os.environ.get("WORK", "out/h264enc_quality")
 os.makedirs(work, exist_ok=True)
+ffmpeg = os.environ.get("FFMPEG", "ffmpeg")
 
 clips = {
     "testsrc2": ("lavfi", "testsrc2=size={s}:rate=30"),
@@ -34,7 +35,7 @@ def source(name, size, frames):
         args = ["-f", "lavfi", "-i", spec.format(s=size)]
     else:
         args = ["-stream_loop", "-1", "-i", spec, "-vf", f"scale={size.replace('x', ':')}:flags=bicubic"]
-    r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"] + args + ["-frames:v", str(frames), "-pix_fmt", "yuv420p", "-f", "rawvideo", path])
+    r = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + args + ["-frames:v", str(frames), "-pix_fmt", "yuv420p", "-f", "rawvideo", path])
     if r.returncode:
         raise SystemExit(r.stderr)
     return path
@@ -42,10 +43,10 @@ def source(name, size, frames):
 
 def measure(yuv, size, coded):
     decoded = os.path.join(work, "decoded.yuv")
-    r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", coded, "-f", "rawvideo", "-pix_fmt", "yuv420p", decoded])
+    r = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", coded, "-f", "rawvideo", "-pix_fmt", "yuv420p", decoded])
     if r.returncode:
         raise SystemExit(r.stderr)
-    r = run(["ffmpeg", "-hide_banner", "-s", size, "-pix_fmt", "yuv420p", "-f", "rawvideo", "-i", decoded, "-s", size, "-pix_fmt", "yuv420p", "-f", "rawvideo", "-i", yuv,
+    r = run([ffmpeg, "-hide_banner", "-s", size, "-pix_fmt", "yuv420p", "-f", "rawvideo", "-i", decoded, "-s", size, "-pix_fmt", "yuv420p", "-f", "rawvideo", "-i", yuv,
              "-lavfi", "[0:v][1:v]psnr;[0:v][1:v]ssim", "-f", "null", "-"])
     psnr = float(re.search(r"PSNR y:([\d.]+|inf)", r.stderr).group(1).replace("inf", "99"))
     ssim = float(re.search(r"SSIM Y:([\d.]+)", r.stderr).group(1))
@@ -74,7 +75,7 @@ def ours(yuv, size, fps, extra):
 def x264(yuv, size, fps, kbps, threads=None, qp=None):
     out = os.path.join(work, "x264.mp4")
     rate = ["-qp", str(qp)] if qp is not None else ["-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k"]
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-s", size, "-pix_fmt", "yuv420p", "-r", str(fps), "-f", "rawvideo", "-i", yuv,
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-s", size, "-pix_fmt", "yuv420p", "-r", str(fps), "-f", "rawvideo", "-i", yuv,
            "-c:v", "libx264", "-preset", "veryfast", "-bf", "0"] + rate + ["-g", str(int(fps)), "-profile:v", "high"]
     if threads:
         cmd += ["-threads", str(threads)]

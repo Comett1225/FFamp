@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 
@@ -15,7 +16,7 @@ using NvFrucHandle = void*;
 
 constexpr int kResourceCuda = 0;
 constexpr int kSurfaceNv12 = 0;
-constexpr int kCudaResourceDevicePtr = 0;
+constexpr int kCudaResourceArray = 1;
 
 struct NvFrucFrameData {
     void* frame = nullptr;
@@ -54,7 +55,7 @@ struct NvFrucCreateParam {
     void* device = nullptr;
     int resourceType = kResourceCuda;
     int surfaceFormat = kSurfaceNv12;
-    int cudaResourceType = kCudaResourceDevicePtr;
+    int cudaResourceType = kCudaResourceArray;
     uint32_t reserved[32] = {};
 };
 
@@ -108,10 +109,37 @@ struct FrucApi {
 };
 
 using CudaContext = void*;
-using CudaDevicePtr = unsigned long long;
+using CudaArray = void*;
 using CudaResult = int;
 
 constexpr int kCudaSuccess = 0;
+constexpr int kCudaFormatUnsignedInt8 = 1;
+
+struct CudaArrayDescriptor {
+    size_t width = 0;
+    size_t height = 0;
+    int format = kCudaFormatUnsignedInt8;
+    uint32_t channels = 1;
+};
+
+struct CudaMemcpy2D {
+    size_t srcX = 0;
+    size_t srcY = 0;
+    int srcType = 1;
+    const void* srcHost = nullptr;
+    unsigned long long srcDevice = 0;
+    CudaArray srcArray = nullptr;
+    size_t srcPitch = 0;
+    size_t dstX = 0;
+    size_t dstY = 0;
+    int dstType = 3;
+    void* dstHost = nullptr;
+    unsigned long long dstDevice = 0;
+    CudaArray dstArray = nullptr;
+    size_t dstPitch = 0;
+    size_t width = 0;
+    size_t height = 0;
+};
 
 struct CudaApi {
     HMODULE library = nullptr;
@@ -120,10 +148,9 @@ struct CudaApi {
     CudaResult (*destroyContext)(CudaContext) = nullptr;
     CudaResult (*pushContext)(CudaContext) = nullptr;
     CudaResult (*popContext)(CudaContext*) = nullptr;
-    CudaResult (*alloc)(CudaDevicePtr*, size_t) = nullptr;
-    CudaResult (*free)(CudaDevicePtr) = nullptr;
-    CudaResult (*copyToDevice)(CudaDevicePtr, const void*, size_t) = nullptr;
-    CudaResult (*copyFromDevice)(void*, CudaDevicePtr, size_t) = nullptr;
+    CudaResult (*arrayCreate)(CudaArray*, const CudaArrayDescriptor*) = nullptr;
+    CudaResult (*arrayDestroy)(CudaArray) = nullptr;
+    CudaResult (*memcpy2D)(const CudaMemcpy2D*) = nullptr;
 
     ~CudaApi() {
         if (library) FreeLibrary(library);
@@ -144,11 +171,10 @@ struct CudaApi {
         destroyContext = find<decltype(destroyContext)>("cuCtxDestroy_v2", "cuCtxDestroy");
         pushContext = find<decltype(pushContext)>("cuCtxPushCurrent_v2", "cuCtxPushCurrent");
         popContext = find<decltype(popContext)>("cuCtxPopCurrent_v2", "cuCtxPopCurrent");
-        alloc = find<decltype(alloc)>("cuMemAlloc_v2", "cuMemAlloc");
-        free = find<decltype(free)>("cuMemFree_v2", "cuMemFree");
-        copyToDevice = find<decltype(copyToDevice)>("cuMemcpyHtoD_v2", "cuMemcpyHtoD");
-        copyFromDevice = find<decltype(copyFromDevice)>("cuMemcpyDtoH_v2", "cuMemcpyDtoH");
-        return init && createContext && destroyContext && pushContext && popContext && alloc && free && copyToDevice && copyFromDevice;
+        arrayCreate = find<decltype(arrayCreate)>("cuArrayCreate_v2", "cuArrayCreate");
+        arrayDestroy = find<decltype(arrayDestroy)>("cuArrayDestroy", "cuArrayDestroy");
+        memcpy2D = find<decltype(memcpy2D)>("cuMemcpy2D_v2", "cuMemcpy2D");
+        return init && createContext && destroyContext && pushContext && popContext && arrayCreate && arrayDestroy && memcpy2D;
     }
 };
 
@@ -168,18 +194,34 @@ bool startCuda(const CudaApi& cuda) {
     return ok;
 }
 
+void trace(const char* text, int value = 0) {
+    std::fprintf(stderr, "nvoffruc: %s %d\n", text, value);
+    std::fflush(stderr);
+}
+
 bool probe() {
     FrucApi api;
-    if (!api.load()) return false;
+    if (!api.load()) {
+        trace("no library");
+        return false;
+    }
     CudaApi cuda;
-    if (!cuda.load() || !startCuda(cuda)) return false;
+    if (!cuda.load() || !startCuda(cuda)) {
+        trace("no cuda");
+        return false;
+    }
     CudaContext context = nullptr;
-    if (cuda.createContext(&context, 0, 0) != kCudaSuccess) return false;
+    if (cuda.createContext(&context, 0, 0) != kCudaSuccess) {
+        trace("no context");
+        return false;
+    }
     NvFrucCreateParam param;
     param.width = 64;
     param.height = 64;
     NvFrucHandle handle = nullptr;
-    const bool ok = api.create(&param, &handle) == 0;
+    const int status = api.create(&param, &handle);
+    trace("probe create", status);
+    const bool ok = status == 0;
     if (handle) api.destroy(handle);
     CudaContext popped = nullptr;
     cuda.popContext(&popped);
@@ -196,29 +238,28 @@ struct NvFrucImpl : NvFruc {
     CudaApi cuda;
     FrucApi api;
     CudaContext context = nullptr;
-    CudaDevicePtr previous = 0;
-    CudaDevicePtr current = 0;
-    CudaDevicePtr middle = 0;
+    CudaArray previous = nullptr;
+    CudaArray current = nullptr;
+    CudaArray middle = nullptr;
     NvFrucHandle handle = nullptr;
     int width = 0;
     int height = 0;
-    size_t bytes = 0;
 
     ~NvFrucImpl() override {
         if (handle) {
             NvFrucUnregisterParam unregister;
-            unregister.resources[0] = reinterpret_cast<void*>(previous);
-            unregister.resources[1] = reinterpret_cast<void*>(current);
-            unregister.resources[2] = reinterpret_cast<void*>(middle);
+            unregister.resources[0] = previous;
+            unregister.resources[1] = current;
+            unregister.resources[2] = middle;
             unregister.count = 3;
             api.unregisterResource(handle, &unregister);
             api.destroy(handle);
         }
         if (context) {
             cuda.pushContext(context);
-            if (middle) cuda.free(middle);
-            if (current) cuda.free(current);
-            if (previous) cuda.free(previous);
+            if (middle) cuda.arrayDestroy(middle);
+            if (current) cuda.arrayDestroy(current);
+            if (previous) cuda.arrayDestroy(previous);
             CudaContext popped = nullptr;
             cuda.popContext(&popped);
             cuda.destroyContext(context);
@@ -228,7 +269,6 @@ struct NvFrucImpl : NvFruc {
     bool open(int w, int h, std::string* error) {
         width = w;
         height = h;
-        bytes = size_t(w) * (size_t(h) + size_t(h) / 2);
         if (!api.load()) {
             if (error) *error = "NvOFFRUC is not installed";
             return false;
@@ -242,22 +282,26 @@ struct NvFrucImpl : NvFruc {
             return false;
         }
         cuda.pushContext(context);
-        if (cuda.alloc(&previous, bytes) != kCudaSuccess || cuda.alloc(&current, bytes) != kCudaSuccess ||
-            cuda.alloc(&middle, bytes) != kCudaSuccess) {
+        CudaArrayDescriptor array;
+        array.width = size_t(width);
+        array.height = size_t(height) + size_t(height) / 2;
+        if (cuda.arrayCreate(&previous, &array) != kCudaSuccess || cuda.arrayCreate(&current, &array) != kCudaSuccess ||
+            cuda.arrayCreate(&middle, &array) != kCudaSuccess) {
             if (error) *error = "NvOFFRUC CUDA frames failed";
             return false;
         }
         NvFrucCreateParam param;
-        param.width = uint32_t(w);
-        param.height = uint32_t(h);
-        if (api.create(&param, &handle) != 0) {
+        param.width = uint32_t(width);
+        param.height = uint32_t(height);
+        const int created = api.create(&param, &handle);
+        if (created != 0) {
             if (error) *error = "the GPU has no Optical Flow engine";
             return false;
         }
         NvFrucRegisterParam registration;
-        registration.resources[0] = reinterpret_cast<void*>(previous);
-        registration.resources[1] = reinterpret_cast<void*>(current);
-        registration.resources[2] = reinterpret_cast<void*>(middle);
+        registration.resources[0] = previous;
+        registration.resources[1] = current;
+        registration.resources[2] = middle;
         registration.count = 3;
         if (api.registerResource(handle, &registration) != 0) {
             if (error) *error = "NvOFFRUC refused its frames";
@@ -266,13 +310,45 @@ struct NvFrucImpl : NvFruc {
         return true;
     }
 
-    bool upload(CudaDevicePtr target, const uint8_t* frame) {
-        return cuda.copyToDevice(target, frame, bytes) == kCudaSuccess;
+    bool copy(const CudaMemcpy2D& item) {
+        const int result = cuda.memcpy2D(&item);
+        if (result != kCudaSuccess) trace("copy failed", result);
+        return result == kCudaSuccess;
     }
 
-    bool download(CudaDevicePtr source, std::vector<uint8_t>& out) {
-        out.resize(bytes);
-        return cuda.copyFromDevice(out.data(), source, bytes) == kCudaSuccess;
+    bool upload(CudaArray target, const uint8_t* frame) {
+        CudaMemcpy2D y;
+        y.srcType = 1;
+        y.dstType = 3;
+        y.srcHost = frame;
+        y.srcPitch = size_t(width);
+        y.dstArray = target;
+        y.dstY = 0;
+        y.width = size_t(width);
+        y.height = size_t(height);
+        CudaMemcpy2D uv = y;
+        uv.srcHost = frame + size_t(width) * size_t(height);
+        uv.dstY = size_t(height);
+        uv.height = size_t(height) / 2;
+        return copy(y) && copy(uv);
+    }
+
+    bool download(CudaArray source, std::vector<uint8_t>& out) {
+        out.resize(size_t(width) * (size_t(height) + size_t(height) / 2));
+        CudaMemcpy2D y;
+        y.srcType = 3;
+        y.dstType = 1;
+        y.srcArray = source;
+        y.srcY = 0;
+        y.dstHost = out.data();
+        y.dstPitch = size_t(width);
+        y.width = size_t(width);
+        y.height = size_t(height);
+        CudaMemcpy2D uv = y;
+        uv.srcY = size_t(height);
+        uv.dstHost = out.data() + size_t(width) * size_t(height);
+        uv.height = size_t(height) / 2;
+        return copy(y) && copy(uv);
     }
 
     bool start(const uint8_t* frame, double timestamp) override {
@@ -287,14 +363,13 @@ struct NvFrucImpl : NvFruc {
         bool repeated = false;
         NvFrucProcessIn input;
         NvFrucProcessOut output;
-        input.input.frame = reinterpret_cast<void*>(previous);
+        input.input.frame = previous;
         input.input.timestamp = timestamp;
-        input.input.surfacePitch = size_t(width);
-        output.output.frame = reinterpret_cast<void*>(middle);
+        output.output.frame = middle;
         output.output.timestamp = timestamp;
-        output.output.surfacePitch = size_t(width);
         output.output.repeated = &repeated;
         const int status = api.process(handle, &input, &output);
+        trace("start process", status);
         if (status != 0) {
             problem = "the first process returned " + std::to_string(status);
             return false;
@@ -309,7 +384,7 @@ struct NvFrucImpl : NvFruc {
             problem = "interpolation was not started";
             return false;
         }
-        CudaDevicePtr target = useCurrent ? current : previous;
+        CudaArray target = useCurrent ? current : previous;
         if (!upload(target, frame)) {
             problem = "uploading a frame failed";
             return false;
@@ -318,14 +393,13 @@ struct NvFrucImpl : NvFruc {
         bool repeated = false;
         NvFrucProcessIn input;
         NvFrucProcessOut output;
-        input.input.frame = reinterpret_cast<void*>(target);
+        input.input.frame = target;
         input.input.timestamp = timestamp;
-        input.input.surfacePitch = size_t(width);
-        output.output.frame = reinterpret_cast<void*>(middle);
+        output.output.frame = middle;
         output.output.timestamp = middleTime;
-        output.output.surfacePitch = size_t(width);
         output.output.repeated = &repeated;
         const int status = api.process(handle, &input, &output);
+        trace("next process", status);
         if (status != 0) {
             problem = "process returned " + std::to_string(status);
             return false;

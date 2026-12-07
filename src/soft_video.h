@@ -61,6 +61,7 @@ public:
     virtual bool finish(const PacketSink& sink) = 0;
     virtual uint32_t configType() const = 0;
     virtual std::vector<uint8_t> config() const = 0;
+    virtual bool interpolating() const { return false; }
     virtual void stop() {}
 };
 

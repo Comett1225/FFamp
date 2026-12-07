@@ -4,6 +4,7 @@
 #include "soft_video.h"
 #include "nal.h"
 #include "nvEncodeAPI.h"
+#include "nv_fruc.h"
 
 #include <d3d11.h>
 #include <windows.h>
@@ -30,6 +31,12 @@ struct NvencEncoder : SoftEncoder {
     EncodeSpec spec;
     std::vector<uint8_t> nv12;
     std::vector<uint8_t> configBytes;
+    std::unique_ptr<NvFruc> fruc;
+    std::vector<uint8_t> previousFrame;
+    std::vector<uint8_t> middleFrame;
+    int64_t previousPts = 0;
+    int64_t previousDuration = 0;
+    bool hasPrevious = false;
     bool stopped = false;
     int frame = 0;
 
@@ -47,6 +54,7 @@ struct NvencEncoder : SoftEncoder {
     const char* name() const override { return "nvenc"; }
     uint32_t configType() const override { return fourcc("avcC"); }
     std::vector<uint8_t> config() const override { return configBytes; }
+    bool interpolating() const override { return fruc != nullptr; }
     void stop() override { stopped = true; }
 
     bool open(std::string* error) {
@@ -138,6 +146,10 @@ struct NvencEncoder : SoftEncoder {
         }
         output = outputParams.bitstreamBuffer;
         nv12.resize(size_t(spec.width) * size_t(spec.height) * 3 / 2);
+        if (spec.interpolate) {
+            std::string problem;
+            fruc = openNvFruc(spec.width, spec.height, &problem);
+        }
         return true;
     }
 
@@ -156,16 +168,41 @@ struct NvencEncoder : SoftEncoder {
                 dst[x * 2 + 1] = v[x];
             }
         }
+        if (!fruc) return encodeNv12(nv12, pts, duration, sink);
+        if (!hasPrevious) {
+            previousFrame = nv12;
+            previousPts = pts;
+            previousDuration = duration;
+            hasPrevious = true;
+            return true;
+        }
+        const int64_t step = pts - previousPts;
+        const int64_t middlePts = previousPts + step / 2;
+        const int64_t half = step > 0 ? step - step / 2 : std::max<int64_t>(1, previousDuration / 2);
+        if (!fruc->interpolate(previousFrame.data(), double(previousPts), nv12.data(), double(pts), double(middlePts), middleFrame)) {
+            fruc.reset();
+            hasPrevious = false;
+            return encodeNv12(previousFrame, previousPts, previousDuration, sink) && encodeNv12(nv12, pts, duration, sink);
+        }
+        if (!encodeNv12(previousFrame, previousPts, half, sink)) return false;
+        if (!encodeNv12(middleFrame, middlePts, std::max<int64_t>(1, step - half), sink)) return false;
+        previousFrame = nv12;
+        previousPts = pts;
+        previousDuration = duration;
+        return true;
+    }
 
+    bool encodeNv12(const std::vector<uint8_t>& frameData, int64_t pts, int64_t duration, const PacketSink& sink) {
+        const int width = spec.width, height = spec.height;
         NV_ENC_LOCK_INPUT_BUFFER lock = { NV_ENC_LOCK_INPUT_BUFFER_VER };
         lock.inputBuffer = input;
         NVENCSTATUS status = fn.nvEncLockInputBuffer(encoder, &lock);
         if (status != NV_ENC_SUCCESS) return false;
         for (int y = 0; y < height; y++)
-            std::memcpy(static_cast<uint8_t*>(lock.bufferDataPtr) + size_t(y) * lock.pitch, nv12.data() + size_t(y) * width, width);
+            std::memcpy(static_cast<uint8_t*>(lock.bufferDataPtr) + size_t(y) * lock.pitch, frameData.data() + size_t(y) * width, width);
         uint8_t* uvDst = static_cast<uint8_t*>(lock.bufferDataPtr) + size_t(lock.pitch) * height;
         for (int y = 0; y < height / 2; y++)
-            std::memcpy(uvDst + size_t(y) * lock.pitch, nv12.data() + size_t(width) * height + size_t(y) * width, width);
+            std::memcpy(uvDst + size_t(y) * lock.pitch, frameData.data() + size_t(width) * height + size_t(y) * width, width);
         fn.nvEncUnlockInputBuffer(encoder, input);
 
         NV_ENC_PIC_PARAMS pic = { NV_ENC_PIC_PARAMS_VER };
@@ -209,8 +246,10 @@ struct NvencEncoder : SoftEncoder {
         return true;
     }
 
-    bool finish(const PacketSink&) override {
+    bool finish(const PacketSink& sink) override {
         if (!encoder) return false;
+        if (fruc && hasPrevious && !encodeNv12(previousFrame, previousPts, previousDuration, sink)) return false;
+        hasPrevious = false;
         NV_ENC_PIC_PARAMS eos = { NV_ENC_PIC_PARAMS_VER };
         eos.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
         fn.nvEncEncodePicture(encoder, &eos);

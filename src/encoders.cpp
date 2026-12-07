@@ -12,6 +12,7 @@ bool hardwareVideoEncoder(bool hevc);
 #endif
 #ifdef _WIN32
 bool nvencAvailable();
+bool nvFrucAvailable();
 #endif
 
 #ifdef ABSENT_VAAPI
@@ -58,6 +59,14 @@ std::vector<EncoderInfo> encoders() {
 #endif
     list.push_back({"flac", fourcc("fLaC"), Kind::Audio, false});
     return list;
+}
+
+bool opticalFlowAvailable() {
+#ifdef _WIN32
+    return nvFrucAvailable();
+#else
+    return false;
+#endif
 }
 
 bool encoderWorks(const EncodeSpec& spec, std::string* error) {

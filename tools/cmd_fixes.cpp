@@ -2537,9 +2537,48 @@ bool captureStill() {
     return previewWidth == 320 && stills == 1 && stillWidth == width && stillHeight == height;
 }
 
+bool nvFrucCheck() {
+    absent::EncodeSpec spec;
+    spec.width = 320;
+    spec.height = 180;
+    spec.fps = 30;
+    spec.timescale = 60;
+    spec.bitrate = 800000;
+    spec.keyInterval = 30;
+    spec.interpolate = true;
+    std::string error;
+    auto encoder = absent::VideoEncoder::open(spec, &error);
+    if (!encoder) {
+        printf("nvenc unavailable: %s\n", error.c_str());
+        return true;
+    }
+    const bool fruc = encoder->interpolating();
+    const size_t luma = size_t(spec.width) * size_t(spec.height);
+    std::vector<uint8_t> y(luma, 16);
+    std::vector<uint8_t> uv(size_t(spec.width / 2) * size_t(spec.height / 2) * 2, 128);
+    std::vector<uint8_t> i420(luma + uv.size(), 16);
+    std::memcpy(i420.data() + luma, uv.data(), uv.size());
+    int packets = 0;
+    absent::Packet packet;
+    auto drain = [&] {
+        while (encoder->take(packet)) ++packets;
+    };
+    const int frames = 9;
+    for (int i = 0; i < frames; ++i) {
+        for (size_t p = 0; p < luma; ++p) i420[p] = uint8_t(16 + (i * 7 + p) % 200);
+        if (!encoder->encodeI420(i420.data(), int64_t(i) * 2, 2)) return false;
+        drain();
+    }
+    if (!encoder->finish()) return false;
+    drain();
+    const int expected = fruc ? frames * 2 - 1 : frames;
+    printf("nvenc=%s fruc=%d packets=%d expected=%d config=%u\n", encoder->backend(), fruc ? 1 : 0, packets, expected, unsigned(encoder->config().size()));
+    return packets == expected && encoder->configType() == absent::fourcc("avcC") && !encoder->config().empty();
+}
+
 const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"audio-gap", audioGap}, {"coded-gap-ts", codedGapTs}, {"empty-first-gap", emptyFirstGap}, {"aac-marks", aacMarks}, {"eac3-substreams", eac3Substreams}, {"long-silence", longSilence}, {"audio-lost", audioLost}, {"coded-loss", codedLoss}, {"coded-gap", codedGap}, {"audio-negative", audioNegative}, {"audio-held", audioHeld}, {"mix-centre", mixCentre}, {"s16-gain", s16Gain},
-    {"wav-mask", wavMask}, {"flac-channels", flacChannels}, {"channel-order", channelOrder}, {"encoder-names", encoderNames}, {"opus-empty", opusEmpty}, {"aac-empty", aacEmpty}, {"short-files", shortFiles},
+    {"wav-mask", wavMask}, {"flac-channels", flacChannels}, {"channel-order", channelOrder}, {"encoder-names", encoderNames}, {"nv-fruc", nvFrucCheck}, {"opus-empty", opusEmpty}, {"aac-empty", aacEmpty}, {"short-files", shortFiles},
     {"aac-rate", aacRate}, {"rf64-size", rf64Size}, {"aifc-flip", aifcFlip}, {"trun-offset", trunOffset}, {"decode-time-limit", decodeTimeLimit},
     {"flac-rate", flacRate}, {"lace-bounds", laceBounds}, {"vorbis-modes", vorbisModes}, {"sps-limits", spsLimits}, {"tag-flags", tagFlags},
     {"pcm-checked", pcmChecked}, {"after-finish", afterFinish}, {"pcm-trim", pcmTrim}, {"long-file", longFile}, {"stream-flags", streamFlags},

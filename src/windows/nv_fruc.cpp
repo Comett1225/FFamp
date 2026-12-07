@@ -181,6 +181,8 @@ bool probe() {
     NvFrucHandle handle = nullptr;
     const bool ok = api.create(&param, &handle) == 0;
     if (handle) api.destroy(handle);
+    CudaContext popped = nullptr;
+    cuda.popContext(&popped);
     cuda.destroyContext(context);
     return ok;
 }
@@ -217,6 +219,8 @@ struct NvFrucImpl : NvFruc {
             if (middle) cuda.free(middle);
             if (current) cuda.free(current);
             if (previous) cuda.free(previous);
+            CudaContext popped = nullptr;
+            cuda.popContext(&popped);
             cuda.destroyContext(context);
         }
     }

@@ -61,6 +61,8 @@ public:
     virtual bool finish(const PacketSink& sink) = 0;
     virtual uint32_t configType() const = 0;
     virtual std::vector<uint8_t> config() const = 0;
+    virtual bool interpolating() const { return false; }
+    virtual std::string interpolationError() const { return {}; }
     virtual void stop() {}
 };
 
@@ -77,6 +79,7 @@ std::unique_ptr<SoftDecoder> openH263(std::string* error);
 std::unique_ptr<SoftDecoder> openDe265(const std::vector<uint8_t>& config, std::string* error);
 std::unique_ptr<SoftDecoder> openMpegVideo(const std::vector<uint8_t>& config, std::string* error);
 std::unique_ptr<SoftEncoder> openOwnH264(const EncodeSpec& spec, std::string* error);
+std::unique_ptr<SoftEncoder> openNvencEncoder(const EncodeSpec& spec, std::string* error);
 std::unique_ptr<SoftDecoder> openMpeg4Video(const std::vector<uint8_t>& esds, int width, int height);
 std::unique_ptr<SoftDecoder> openProRes(uint32_t codec, std::string* error);
 std::unique_ptr<SoftDecoder> openDv();

@@ -275,29 +275,73 @@ struct NvFrucImpl : NvFruc {
         return cuda.copyFromDevice(out.data(), source, bytes) == kCudaSuccess;
     }
 
-    bool interpolate(const uint8_t* previousFrame, double previousTime, const uint8_t* currentFrame, double currentTime,
-                     double middleTime, std::vector<uint8_t>& out) override {
-        if (!handle) return false;
-        if (!upload(previous, previousFrame) || !upload(current, currentFrame)) return false;
+    bool start(const uint8_t* frame, double timestamp) override {
+        if (!handle) {
+            problem = "no NvOFFRUC session";
+            return false;
+        }
+        if (!upload(previous, frame)) {
+            problem = "uploading the first frame failed";
+            return false;
+        }
         bool repeated = false;
         NvFrucProcessIn input;
         NvFrucProcessOut output;
         input.input.frame = reinterpret_cast<void*>(previous);
-        input.input.timestamp = previousTime;
+        input.input.timestamp = timestamp;
         input.input.surfacePitch = size_t(width);
         output.output.frame = reinterpret_cast<void*>(middle);
-        output.output.timestamp = previousTime;
+        output.output.timestamp = timestamp;
         output.output.surfacePitch = size_t(width);
         output.output.repeated = &repeated;
-        if (api.process(handle, &input, &output) != 0) return false;
-        input.input.frame = reinterpret_cast<void*>(current);
-        input.input.timestamp = currentTime;
+        const int status = api.process(handle, &input, &output);
+        if (status != 0) {
+            problem = "the first process returned " + std::to_string(status);
+            return false;
+        }
+        seeded = true;
+        useCurrent = true;
+        return true;
+    }
+
+    bool next(const uint8_t* frame, double timestamp, double middleTime, std::vector<uint8_t>& out) override {
+        if (!handle || !seeded) {
+            problem = "interpolation was not started";
+            return false;
+        }
+        CudaDevicePtr target = useCurrent ? current : previous;
+        if (!upload(target, frame)) {
+            problem = "uploading a frame failed";
+            return false;
+        }
+        useCurrent = !useCurrent;
+        bool repeated = false;
+        NvFrucProcessIn input;
+        NvFrucProcessOut output;
+        input.input.frame = reinterpret_cast<void*>(target);
+        input.input.timestamp = timestamp;
+        input.input.surfacePitch = size_t(width);
         output.output.frame = reinterpret_cast<void*>(middle);
         output.output.timestamp = middleTime;
+        output.output.surfacePitch = size_t(width);
         output.output.repeated = &repeated;
-        if (api.process(handle, &input, &output) != 0) return false;
-        return download(middle, out);
+        const int status = api.process(handle, &input, &output);
+        if (status != 0) {
+            problem = "process returned " + std::to_string(status);
+            return false;
+        }
+        if (!download(middle, out)) {
+            problem = "downloading the interpolated frame failed";
+            return false;
+        }
+        return true;
     }
+
+    const std::string& error() const override { return problem; }
+
+    bool seeded = false;
+    bool useCurrent = true;
+    std::string problem;
 };
 
 }

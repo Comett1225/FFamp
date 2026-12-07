@@ -2573,6 +2573,7 @@ bool nvFrucCheck() {
     drain();
     const int expected = fruc ? frames * 2 - 1 : frames;
     printf("nvenc=%s fruc=%d packets=%d expected=%d config=%u\n", encoder->backend(), fruc ? 1 : 0, packets, expected, unsigned(encoder->config().size()));
+    if (fruc && packets != expected) printf("fruc error: %s\n", encoder->interpolationError().c_str());
     return packets == expected && encoder->configType() == absent::fourcc("avcC") && !encoder->config().empty();
 }
 

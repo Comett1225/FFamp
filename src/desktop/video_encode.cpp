@@ -95,6 +95,8 @@ const char* VideoEncoder::backend() const { return impl->soft->name(); }
 
 bool VideoEncoder::interpolating() const { return impl->soft->interpolating(); }
 
+std::string VideoEncoder::interpolationError() const { return impl->soft->interpolationError(); }
+
 bool VideoEncoder::finish() { return impl->soft->finish(impl->keep()); }
 
 void VideoEncoder::stop() { impl->soft->stop(); }

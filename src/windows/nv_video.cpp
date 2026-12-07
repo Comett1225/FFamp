@@ -34,6 +34,7 @@ struct NvencEncoder : SoftEncoder {
     std::unique_ptr<NvFruc> fruc;
     std::vector<uint8_t> previousFrame;
     std::vector<uint8_t> middleFrame;
+    std::string frucProblem;
     int64_t previousPts = 0;
     int64_t previousDuration = 0;
     bool hasPrevious = false;
@@ -55,6 +56,7 @@ struct NvencEncoder : SoftEncoder {
     uint32_t configType() const override { return fourcc("avcC"); }
     std::vector<uint8_t> config() const override { return configBytes; }
     bool interpolating() const override { return fruc != nullptr; }
+    std::string interpolationError() const override { return fruc ? fruc->error() : frucProblem; }
     void stop() override { stopped = true; }
 
     bool open(std::string* error) {
@@ -170,6 +172,11 @@ struct NvencEncoder : SoftEncoder {
         }
         if (!fruc) return encodeNv12(nv12, pts, duration, sink);
         if (!hasPrevious) {
+            if (!fruc->start(nv12.data(), double(pts))) {
+                frucProblem = fruc->error();
+                fruc.reset();
+                return encodeNv12(nv12, pts, duration, sink);
+            }
             previousFrame = nv12;
             previousPts = pts;
             previousDuration = duration;
@@ -179,7 +186,8 @@ struct NvencEncoder : SoftEncoder {
         const int64_t step = pts - previousPts;
         const int64_t middlePts = previousPts + step / 2;
         const int64_t half = step > 0 ? step - step / 2 : std::max<int64_t>(1, previousDuration / 2);
-        if (!fruc->interpolate(previousFrame.data(), double(previousPts), nv12.data(), double(pts), double(middlePts), middleFrame)) {
+        if (!fruc->next(nv12.data(), double(pts), double(middlePts), middleFrame)) {
+            frucProblem = fruc->error();
             fruc.reset();
             hasPrevious = false;
             return encodeNv12(previousFrame, previousPts, previousDuration, sink) && encodeNv12(nv12, pts, duration, sink);

@@ -239,6 +239,7 @@ public:
     bool encodeSurface(void* surface, int64_t pts, int64_t duration);
     const char* backend() const;
     bool interpolating() const;
+    std::string interpolationError() const;
     bool finish();
     void stop();
     bool take(Packet& out);

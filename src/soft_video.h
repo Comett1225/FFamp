@@ -62,6 +62,7 @@ public:
     virtual uint32_t configType() const = 0;
     virtual std::vector<uint8_t> config() const = 0;
     virtual bool interpolating() const { return false; }
+    virtual std::string interpolationError() const { return {}; }
     virtual void stop() {}
 };
 

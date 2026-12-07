@@ -10,6 +10,9 @@ bool systemVideoEncoder(bool hevc);
 #ifdef _WIN32
 bool hardwareVideoEncoder(bool hevc);
 #endif
+#ifdef _WIN32
+bool nvencAvailable();
+#endif
 
 #ifdef ABSENT_VAAPI
 bool systemVideoEncoder(bool hevc);
@@ -23,6 +26,7 @@ std::vector<EncoderInfo> encoders() {
     list.push_back({"aac_at", fourcc("mp4a"), Kind::Audio, false});
     list.push_back({"h264_ffamp", fourcc("avc1"), Kind::Video, false});
 #elif defined(_WIN32)
+    if (nvencAvailable()) list.push_back({"h264_nvenc", fourcc("avc1"), Kind::Video, true});
     if (systemVideoEncoder(false)) list.push_back({"h264_mf", fourcc("avc1"), Kind::Video, true});
     if (systemVideoEncoder(true)) list.push_back({"hevc_mf", fourcc("hvc1"), Kind::Video, hardwareVideoEncoder(true)});
     list.push_back({"aac_mf", fourcc("mp4a"), Kind::Audio, false});

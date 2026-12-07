@@ -164,7 +164,7 @@ struct CudaApi {
     }
 
     bool load() {
-        library = LoadLibraryA("nvcuda.dll");
+        library = LoadLibraryExA("nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!library) return false;
         init = find<decltype(init)>("cuInit", "cuInit");
         createContext = find<decltype(createContext)>("cuCtxCreate_v2", "cuCtxCreate");
@@ -234,6 +234,15 @@ bool available() {
     return value;
 }
 
+struct CurrentContext {
+    const CudaApi& cuda;
+    explicit CurrentContext(const CudaApi& api, CudaContext context) : cuda(api) { cuda.pushContext(context); }
+    ~CurrentContext() {
+        CudaContext popped = nullptr;
+        cuda.popContext(&popped);
+    }
+};
+
 struct NvFrucImpl : NvFruc {
     CudaApi cuda;
     FrucApi api;
@@ -246,6 +255,7 @@ struct NvFrucImpl : NvFruc {
     int height = 0;
 
     ~NvFrucImpl() override {
+        if (context) cuda.pushContext(context);
         if (handle) {
             NvFrucUnregisterParam unregister;
             unregister.resources[0] = previous;
@@ -256,7 +266,6 @@ struct NvFrucImpl : NvFruc {
             api.destroy(handle);
         }
         if (context) {
-            cuda.pushContext(context);
             if (middle) cuda.arrayDestroy(middle);
             if (current) cuda.arrayDestroy(current);
             if (previous) cuda.arrayDestroy(previous);
@@ -278,10 +287,17 @@ struct NvFrucImpl : NvFruc {
             return false;
         }
         if (cuda.createContext(&context, 0, 0) != kCudaSuccess) {
+            context = nullptr;
             if (error) *error = "CUDA context for NvOFFRUC failed";
             return false;
         }
-        cuda.pushContext(context);
+        struct Release {
+            const CudaApi& cuda;
+            ~Release() {
+                CudaContext popped = nullptr;
+                cuda.popContext(&popped);
+            }
+        } release{cuda};
         CudaArrayDescriptor array;
         array.width = size_t(width);
         array.height = size_t(height) + size_t(height) / 2;
@@ -356,6 +372,7 @@ struct NvFrucImpl : NvFruc {
             problem = "no NvOFFRUC session";
             return false;
         }
+        CurrentContext active(cuda, context);
         if (!upload(previous, frame)) {
             problem = "uploading the first frame failed";
             return false;
@@ -384,6 +401,7 @@ struct NvFrucImpl : NvFruc {
             problem = "interpolation was not started";
             return false;
         }
+        CurrentContext active(cuda, context);
         CudaArray target = useCurrent ? current : previous;
         if (!upload(target, frame)) {
             problem = "uploading a frame failed";

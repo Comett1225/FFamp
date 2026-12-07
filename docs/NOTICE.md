@@ -236,5 +236,5 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - `src/tools_copy.cpp` (`ParameterSets`): `libavcodec/bsf/h264_mp4toannexb.c`; Copyright (c) 2007 Benoit Fouet; LGPL-2.1-or-later.
 - `src/read_common.cpp` (`pictureType`, `flacPicture`, the APIC frames of `id3v2`): `libavformat/id3v2.c`, `libavformat/flac_picture.c`; Copyright (c) 2003 Fabrice Bellard (`flac_picture.c`: Copyright (c) 2001 Fabrice Bellard); LGPL-2.1-or-later.
 
-- `src/windows/nvEncodeAPI.h`: NVIDIA Video Codec SDK 12.2 header; Copyright (c) 2010-2026 NVIDIA Corporation; MIT.
+- `src/windows/nvEncodeAPI.h`: NVIDIA Video Codec SDK 12.2 header; Copyright (c) 2010-2024 NVIDIA Corporation; MIT.
 

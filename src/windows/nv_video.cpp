@@ -60,7 +60,7 @@ struct NvencEncoder : SoftEncoder {
     void stop() override { stopped = true; }
 
     bool open(std::string* error) {
-        library = LoadLibraryA("nvEncodeAPI64.dll");
+        library = LoadLibraryExA("nvEncodeAPI64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!library) {
             if (error) *error = "NVIDIA NVENC is not available";
             return false;
@@ -103,13 +103,22 @@ struct NvencEncoder : SoftEncoder {
         config.version = NV_ENC_CONFIG_VER;
         config.gopLength = uint32_t(std::max(1, spec.keyInterval));
         config.frameIntervalP = 1;
-        config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
+        config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
         config.rcParams.averageBitRate = uint32_t(std::max(100000, spec.bitrate));
-        config.rcParams.maxBitRate = config.rcParams.averageBitRate;
-        config.rcParams.vbvBufferSize = config.rcParams.averageBitRate * 2;
+        config.rcParams.maxBitRate = config.rcParams.averageBitRate * 2;
+        config.rcParams.vbvBufferSize = config.rcParams.maxBitRate;
         config.rcParams.vbvInitialDelay = config.rcParams.vbvBufferSize;
         config.encodeCodecConfig.h264Config.idrPeriod = config.gopLength;
         config.encodeCodecConfig.h264Config.repeatSPSPPS = 1;
+        const Color color = spec.color.known ? spec.color : Color{true};
+        auto& vui = config.encodeCodecConfig.h264Config.h264VUIParameters;
+        vui.videoSignalTypePresentFlag = 1;
+        vui.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
+        vui.videoFullRangeFlag = 0;
+        vui.colourDescriptionPresentFlag = 1;
+        vui.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES(color.primaries);
+        vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC(color.transfer);
+        vui.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS(color.matrix);
 
         NV_ENC_INITIALIZE_PARAMS init = { NV_ENC_INITIALIZE_PARAMS_VER };
         init.encodeGUID = NV_ENC_CODEC_H264_GUID;
@@ -268,7 +277,7 @@ struct NvencEncoder : SoftEncoder {
 }
 
 bool nvencAvailable() {
-    HMODULE library = LoadLibraryA("nvEncodeAPI64.dll");
+    HMODULE library = LoadLibraryExA("nvEncodeAPI64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!library) return false;
     auto getMax = (NVENCSTATUS(NVENCAPI*)(uint32_t*))GetProcAddress(library, "NvEncodeAPIGetMaxSupportedVersion");
     uint32_t version = 0;

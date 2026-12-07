@@ -678,7 +678,7 @@ bool systemVideoEncoder(bool hevc) { return videoEncoderMft(hevc, !hevc); }
 bool hardwareVideoEncoder(bool hevc) { return videoEncoderMft(hevc, true); }
 
 std::unique_ptr<SoftEncoder> openPlatformEncoder(const EncodeSpec& spec, std::string* error) {
-    if (!spec.hevc && !std::getenv("FFAMP_NO_NVENC")) {
+    if (!spec.hevc && spec.interpolate && !std::getenv("FFAMP_NO_NVENC")) {
         if (auto nvenc = openNvencEncoder(spec, error)) return nvenc;
     }
     if (!mediaFoundation() || std::getenv("FFAMP_NO_SYSTEM_ENCODER")) return nullptr;

@@ -17,7 +17,6 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
-#include <numbers>
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -2435,7 +2434,8 @@ bool layerOne() {
         for (int s = 0; s < 12; ++s) {
             for (int band : {1, 3}) {
                 const double t = frame * 12 + s;
-                put(uint32_t(std::clamp(int(7.5 + 7 * std::sin(2 * std::numbers::pi * t / (band == 1 ? 5 : 3))), 0, 14)), 4);
+                const double angle = 2 * 3.14159265358979323846 * t / (band == 1 ? 5 : 3);
+                put(uint32_t(std::clamp(7.5 + 7 * std::sin(angle), 0.0, 14.0)), 4);
             }
         }
         std::vector<uint8_t> bytes(192, 0);

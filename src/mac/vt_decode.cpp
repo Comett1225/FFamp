@@ -795,7 +795,7 @@ struct VideoDecoder::Impl {
 VideoDecoder::VideoDecoder() : impl(new Impl) {}
 VideoDecoder::~VideoDecoder() = default;
 
-std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& track, std::string* error, bool software) {
+std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& track, std::string* error, bool software, int maxSide) {
     auto fail = [&](const char* text) {
         if (error) *error = text;
         return nullptr;
@@ -959,6 +959,11 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     }
     const OSType asked = veiled ? kCVPixelFormatType_4444AYpCbCr16 : part2 || (older && !jpeg) ? (d.shape.chromaY ? kCVPixelFormatType_420YpCbCr8Planar : kCVPixelFormatType_422YpCbCr8) : pixelFormat(d.shape);
     number(picture, kCVPixelBufferPixelFormatTypeKey, int32_t(asked));
+    if (maxSide > 0 && std::max(track.width, track.height) > maxSide) {
+        const double k = double(maxSide) / std::max(track.width, track.height);
+        number(picture, kCVPixelBufferWidthKey, int32_t(std::max(2L, std::lround(track.width * k / 2) * 2)));
+        number(picture, kCVPixelBufferHeightKey, int32_t(std::max(2L, std::lround(track.height * k / 2) * 2)));
+    }
     CFMutableDictionaryRef surface = dictionary();
     CFDictionarySetValue(picture, kCVPixelBufferIOSurfacePropertiesKey, surface);
     CFRelease(surface);

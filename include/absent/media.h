@@ -187,7 +187,7 @@ void keepFewerVideoFrames(bool on);
 
 class VideoDecoder {
 public:
-    static std::unique_ptr<VideoDecoder> open(Reader& file, const Track& track, std::string* error = nullptr, bool software = false);
+    static std::unique_ptr<VideoDecoder> open(Reader& file, const Track& track, std::string* error = nullptr, bool software = false, int maxSide = 0);
     ~VideoDecoder();
     const char* backend() const;
     uint32_t frames() const;

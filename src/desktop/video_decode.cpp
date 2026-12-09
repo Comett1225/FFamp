@@ -453,7 +453,7 @@ struct VideoDecoder::Impl {
 VideoDecoder::VideoDecoder() : impl(new Impl) {}
 VideoDecoder::~VideoDecoder() = default;
 
-std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& track, std::string* error, bool software) {
+std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& track, std::string* error, bool software, int) {
     auto fail = [&](const char* text) {
         if (error) *error = text;
         return nullptr;

@@ -3,6 +3,8 @@
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
 #include <VideoToolbox/VideoToolbox.h>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -50,6 +52,8 @@ struct VideoEncoder::Impl {
     std::deque<Packet> packets;
     std::vector<uint8_t> config;
     bool failed = false;
+    int pending = 0;
+    std::condition_variable drained;
     std::unique_ptr<SoftEncoder> soft;
     std::vector<uint8_t> planar;
     const char* backend = "videotoolbox";
@@ -110,6 +114,11 @@ struct VideoEncoder::Impl {
 
     static void output(void* self, void*, OSStatus status, VTEncodeInfoFlags, CMSampleBufferRef sample) {
         auto* e = static_cast<Impl*>(self);
+        {
+            std::lock_guard<std::mutex> hold(e->lock);
+            --e->pending;
+        }
+        e->drained.notify_all();
         if (status != noErr || !sample) {
             std::lock_guard<std::mutex> hold(e->lock);
             e->failed = true;
@@ -150,7 +159,20 @@ struct VideoEncoder::Impl {
     }
 
     bool submit(CVPixelBufferRef buffer, int64_t pts, int64_t duration) {
+        {
+            std::unique_lock<std::mutex> hold(lock);
+            if (!drained.wait_for(hold, std::chrono::seconds(1), [&] { return pending < 32; })) {
+                hold.unlock();
+                VTCompressionSessionCompleteFrames(session, kCMTimeInvalid);
+                hold.lock();
+            }
+            ++pending;
+        }
         OSStatus status = VTCompressionSessionEncodeFrame(session, buffer, CMTimeMake(pts, int32_t(spec.timescale)), CMTimeMake(duration, int32_t(spec.timescale)), nullptr, nullptr, nullptr);
+        if (status != noErr) {
+            std::lock_guard<std::mutex> hold(lock);
+            --pending;
+        }
         return status == noErr;
     }
 

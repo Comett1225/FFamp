@@ -1623,6 +1623,34 @@ bool eac3Substreams() {
     return !want.empty() && got == want;
 }
 
+bool ac3SwappedBounds() {
+    auto reader = Reader::open(fixtures + "/probe/h264_eac3.ts");
+    const Track* track = reader ? reader->first(Kind::Audio) : nullptr;
+    if (!track || track->codec != fourcc("ec-3") || track->samples.empty()) return false;
+    std::vector<uint8_t> frame(track->samples[0].size);
+    if (frame.size() < 8 || (frame.size() & 1) || !reader->read(*track, 0, frame.data())) return false;
+    std::vector<uint8_t> plain = frame;
+    while (plain.size() < 3 * 16384) {
+        plain.insert(plain.end(), frame.begin(), frame.end());
+        uint8_t& type = plain[plain.size() - frame.size() + 2];
+        type = uint8_t((type & 0x07) | 0x40);
+    }
+    std::vector<uint8_t> swapped(plain.size());
+    for (size_t i = 0; i + 1 < plain.size(); i += 2) {
+        swapped[i] = plain[i + 1];
+        swapped[i + 1] = plain[i];
+    }
+    plain.resize(32768);
+    auto straight = openAc3Audio(*track, frame, nullptr);
+    auto turned = openAc3Audio(*track, frame, nullptr);
+    if (!straight || !turned) return false;
+    std::vector<float> want, got;
+    straight->feed(plain, want);
+    turned->feed(swapped, got);
+    printf("samples %zu from the first 32 KB, %zu from the whole byte-swapped packet\n", want.size(), got.size());
+    return !want.empty() && got.size() >= want.size() && std::equal(want.begin(), want.end(), got.begin());
+}
+
 bool mixWide() {
     auto gains = [](int from, int to, uint64_t mask, int lit) {
         ChannelMix mix(from, to, mask);
@@ -2578,7 +2606,7 @@ bool nvFrucCheck() {
 }
 
 const std::pair<const char*, std::function<bool()>> kChecks[] = {
-    {"audio-gap", audioGap}, {"coded-gap-ts", codedGapTs}, {"empty-first-gap", emptyFirstGap}, {"aac-marks", aacMarks}, {"eac3-substreams", eac3Substreams}, {"long-silence", longSilence}, {"audio-lost", audioLost}, {"coded-loss", codedLoss}, {"coded-gap", codedGap}, {"audio-negative", audioNegative}, {"audio-held", audioHeld}, {"mix-centre", mixCentre}, {"s16-gain", s16Gain},
+    {"audio-gap", audioGap}, {"coded-gap-ts", codedGapTs}, {"empty-first-gap", emptyFirstGap}, {"aac-marks", aacMarks}, {"eac3-substreams", eac3Substreams}, {"ac3-swapped-bounds", ac3SwappedBounds}, {"long-silence", longSilence}, {"audio-lost", audioLost}, {"coded-loss", codedLoss}, {"coded-gap", codedGap}, {"audio-negative", audioNegative}, {"audio-held", audioHeld}, {"mix-centre", mixCentre}, {"s16-gain", s16Gain},
     {"wav-mask", wavMask}, {"flac-channels", flacChannels}, {"channel-order", channelOrder}, {"encoder-names", encoderNames}, {"nv-fruc", nvFrucCheck}, {"opus-empty", opusEmpty}, {"aac-empty", aacEmpty}, {"short-files", shortFiles},
     {"aac-rate", aacRate}, {"rf64-size", rf64Size}, {"aifc-flip", aifcFlip}, {"trun-offset", trunOffset}, {"decode-time-limit", decodeTimeLimit},
     {"flac-rate", flacRate}, {"lace-bounds", laceBounds}, {"vorbis-modes", vorbisModes}, {"sps-limits", spsLimits}, {"tag-flags", tagFlags},

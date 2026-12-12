@@ -96,8 +96,8 @@ struct FrucApi {
     }
 
     bool load() {
-        library = LoadLibraryA("NvOFFRUC.dll");
-        if (!library) library = LoadLibraryA("NvFRUC.dll");
+        library = LoadLibraryExA("NvOFFRUC.dll", nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        if (!library) library = LoadLibraryExA("NvFRUC.dll", nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         if (!library) return false;
         create = find<CreateFn>("NvOFFRUCCreate", "NvFRUCCreate");
         registerResource = find<RegisterFn>("NvOFFRUCRegisterResource", "NvFRUCRegisterResource");
@@ -378,8 +378,8 @@ struct NvFrucImpl : NvFruc {
             return false;
         }
         bool repeated = false;
-        NvFrucProcessIn input;
-        NvFrucProcessOut output;
+        NvFrucProcessIn input{};
+        NvFrucProcessOut output{};
         input.input.frame = previous;
         input.input.timestamp = timestamp;
         output.output.frame = middle;
@@ -409,8 +409,8 @@ struct NvFrucImpl : NvFruc {
         }
         useCurrent = !useCurrent;
         bool repeated = false;
-        NvFrucProcessIn input;
-        NvFrucProcessOut output;
+        NvFrucProcessIn input{};
+        NvFrucProcessOut output{};
         input.input.frame = target;
         input.input.timestamp = timestamp;
         output.output.frame = middle;

@@ -433,16 +433,9 @@ struct VideoDecoder::Impl {
 
     void pairFields(const H264Layout& layout) {
         const auto& samples = track->samples;
-        std::vector<uint8_t> kind(samples.size(), 0);
-        std::vector<uint32_t> number(samples.size(), 0);
-        std::vector<uint8_t> bytes;
-        bool fields = false;
-        for (uint32_t i = 0; i < samples.size(); ++i) {
-            if (i == 256 && !fields) return;
-            bytes.resize(samples[i].size);
-            if (file->read(*track, i, bytes.data())) kind[i] = uint8_t(h264FieldOf(layout, bytes.data(), bytes.size(), number[i]));
-            fields = fields || kind[i];
-        }
+        std::vector<uint8_t> kind;
+        std::vector<uint32_t> number;
+        if (!h264FieldKinds(*file, *track, layout, kind, number)) return;
         std::vector<uint8_t> second(samples.size(), 0);
         for (uint32_t i = 0; i + 1 < samples.size(); ++i) {
             if (kind[i] && kind[i + 1] && kind[i] != kind[i + 1] && number[i] == number[i + 1] && !second[i]) second[i + 1] = 1;
@@ -931,7 +924,9 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     }
 
     CMVideoCodecType type = h264 ? kCMVideoCodecType_H264 : hevc ? kCMVideoCodecType_HEVC : vp9 ? kCMVideoCodecType_VP9 : av1 ? kCMVideoCodecType_AV1 : codec;
-    if (vp9 || av1) VTRegisterSupplementalVideoDecoderIfAvailable(type);
+    if (vp9 || av1) {
+        if (__builtin_available(macOS 11.0, iOS 26.2, tvOS 26.2, visionOS 26.2, *)) VTRegisterSupplementalVideoDecoderIfAvailable(type);
+    }
     CFMutableDictionaryRef extensions = dictionary();
     if (!prores && !older) {
         CFMutableDictionaryRef atoms = dictionary();

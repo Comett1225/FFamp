@@ -73,6 +73,7 @@ public:
     virtual const char* format() const = 0;
     virtual const std::vector<Track>& tracks() const = 0;
     virtual bool read(const Track& track, uint32_t index, uint8_t* out) = 0;
+    virtual bool readHead(const Track& track, uint32_t index, uint8_t* out, size_t count);
     virtual bool readAlpha(const Track& track, uint32_t index, std::vector<uint8_t>& out);
     virtual const std::map<std::string, std::string>& tags() const;
     virtual double statedSeconds() const;
@@ -87,6 +88,7 @@ public:
     const char* format() const override;
     const std::vector<Track>& tracks() const override;
     bool read(const Track& track, uint32_t index, uint8_t* out) override;
+    bool readHead(const Track& track, uint32_t index, uint8_t* out, size_t count) override;
     const std::map<std::string, std::string>& tags() const override;
     const std::vector<uint8_t>& attachedPicture() const override;
 

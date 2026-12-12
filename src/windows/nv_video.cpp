@@ -7,6 +7,7 @@
 #include "nv_fruc.h"
 
 #include <d3d11.h>
+#include <dxgi.h>
 #include <windows.h>
 #include <algorithm>
 #include <cstring>
@@ -18,6 +19,20 @@ namespace {
 
 std::string statusText(NVENCSTATUS status) {
     return "nvenc status " + std::to_string(int(status));
+}
+
+IDXGIAdapter1* nvidiaAdapter() {
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return nullptr;
+    IDXGIAdapter1* found = nullptr;
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT i = 0; !found && factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_ADAPTER_DESC1 desc{};
+        if (SUCCEEDED(adapter->GetDesc1(&desc)) && desc.VendorId == 0x10DE) found = adapter;
+        else adapter->Release();
+    }
+    factory->Release();
+    return found;
 }
 
 struct NvencEncoder : SoftEncoder {
@@ -77,7 +92,9 @@ struct NvencEncoder : SoftEncoder {
             return false;
         }
         D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
-        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &level, &context);
+        IDXGIAdapter1* adapter = nvidiaAdapter();
+        HRESULT hr = D3D11CreateDevice(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &level, &context);
+        if (adapter) adapter->Release();
         if (FAILED(hr)) {
             if (error) *error = "Direct3D device for NVENC failed";
             return false;
@@ -120,6 +137,8 @@ struct NvencEncoder : SoftEncoder {
         vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC(color.transfer);
         vui.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS(color.matrix);
 
+        if (spec.interpolate) fruc = openNvFruc(spec.width, spec.height, &frucProblem);
+
         NV_ENC_INITIALIZE_PARAMS init = { NV_ENC_INITIALIZE_PARAMS_VER };
         init.encodeGUID = NV_ENC_CODEC_H264_GUID;
         init.presetGUID = NV_ENC_PRESET_P3_GUID;
@@ -127,7 +146,7 @@ struct NvencEncoder : SoftEncoder {
         init.encodeHeight = uint32_t(spec.height);
         init.darWidth = uint32_t(spec.width);
         init.darHeight = uint32_t(spec.height);
-        init.frameRateNum = uint32_t(std::max(1.0, spec.fps * 1000));
+        init.frameRateNum = uint32_t(std::max(1.0, spec.fps * (fruc ? 2000 : 1000)));
         init.frameRateDen = 1000;
         init.enablePTD = 1;
         init.tuningInfo = NV_ENC_TUNING_INFO_HIGH_QUALITY;
@@ -157,10 +176,6 @@ struct NvencEncoder : SoftEncoder {
         }
         output = outputParams.bitstreamBuffer;
         nv12.resize(size_t(spec.width) * size_t(spec.height) * 3 / 2);
-        if (spec.interpolate) {
-            std::string problem;
-            fruc = openNvFruc(spec.width, spec.height, &problem);
-        }
         return true;
     }
 
@@ -281,7 +296,7 @@ bool nvencAvailable() {
     if (!library) return false;
     auto getMax = (NVENCSTATUS(NVENCAPI*)(uint32_t*))GetProcAddress(library, "NvEncodeAPIGetMaxSupportedVersion");
     uint32_t version = 0;
-    const bool ok = getMax && getMax(&version) == NV_ENC_SUCCESS && (version >> 4) >= 12;
+    const bool ok = getMax && getMax(&version) == NV_ENC_SUCCESS && version >= ((NVENCAPI_MAJOR_VERSION << 4) | NVENCAPI_MINOR_VERSION);
     FreeLibrary(library);
     return ok;
 }

@@ -92,6 +92,7 @@ std::unique_ptr<SoftEncoder> openVpxEncoder(const EncodeSpec& spec, std::string*
     if (spec.alpha) {
         settings.g_lag_in_frames = 0;
         settings.kf_mode = VPX_KF_DISABLED;
+        settings.rc_dropframe_thresh = 0;
     }
     std::unique_ptr<VpxEncoder> encoder(new VpxEncoder);
     if (vpx_codec_enc_init(&encoder->context, vpx_codec_vp9_cx(), &settings, 0) != VPX_CODEC_OK) return fail("the VP9 encoder refused these settings");

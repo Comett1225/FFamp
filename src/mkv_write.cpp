@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cerrno>
 #include <cstring>
 #include "portable.h"
 
@@ -525,11 +526,12 @@ bool MkvWriter::finish(std::string* error) {
         wide(head, kSeekPosition, position);
     }
 
-    if (!placeInFront(m.data, m.size, {&head, &info, &tracks, &tagged, &cues}, m.temp, m.path)) return fail("writing the output file failed");
+    std::string problem;
+    if (!placeInFront(m.data, m.size, {&head, &info, &tracks, &tagged, &cues}, m.temp, m.path, &problem)) return fail(problem.c_str());
     return true;
 }
 
-bool placeInFront(FILE*& data, uint64_t size, const std::vector<const Bytes*>& front, const std::string& temp, const std::string& path) {
+bool placeInFront(FILE*& data, uint64_t size, const std::vector<const Bytes*>& front, const std::string& temp, const std::string& path, std::string* error) {
     uint64_t shift = 0;
     for (const Bytes* part : front) shift += part->d.size();
     std::vector<uint8_t> block(size_t(1) << 20);
@@ -542,11 +544,14 @@ bool placeInFront(FILE*& data, uint64_t size, const std::vector<const Bytes*>& f
     }
     ok = ok && fseeko(data, 0, SEEK_SET) == 0;
     for (const Bytes* part : front) ok = ok && fwrite(part->d.data(), 1, part->d.size(), data) == part->d.size();
-    ok = fclose(data) == 0 && ok;
+    std::string why = ok ? std::string() : "moving the data: " + std::string(std::strerror(errno));
+    if (fclose(data) != 0 && ok) why = "closing the file: " + std::string(std::strerror(errno));
     data = nullptr;
-    ok = ok && renameFile(temp, path);
-    if (!ok) removeFile(temp);
-    return ok;
+    if (why.empty() && !renameFile(temp, path)) why = "renaming the finished file: " + systemProblem();
+    if (why.empty()) return true;
+    removeFile(temp);
+    if (error) *error = "writing the output file failed (" + why + ")";
+    return false;
 }
 
 std::unique_ptr<Writer> Writer::open(const std::string& path, std::string* error) {

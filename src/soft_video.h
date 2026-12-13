@@ -71,6 +71,7 @@ std::unique_ptr<SoftDecoder> openVpxDecoder(bool vp8, std::string* error);
 std::unique_ptr<SoftEncoder> openSvtAv1(const EncodeSpec& spec, std::string* error);
 std::unique_ptr<SoftEncoder> openVpxEncoder(const EncodeSpec& spec, std::string* error);
 std::unique_ptr<SoftEncoder> openApvEncoder(const EncodeSpec& spec, std::string* error);
+std::unique_ptr<SoftEncoder> openProResEncoder(const EncodeSpec& spec, std::string* error);
 std::unique_ptr<SoftDecoder> openApvDecoder(std::string* error);
 std::unique_ptr<SoftDecoder> openVc1(uint32_t codec, const std::vector<uint8_t>& config, int width, int height, std::string* error);
 std::unique_ptr<SoftDecoder> openMsmpeg4(uint32_t codec, const std::vector<uint8_t>& config, int width, int height, std::string* error);

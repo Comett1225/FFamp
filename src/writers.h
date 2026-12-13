@@ -25,6 +25,7 @@ struct Queued {
     uint32_t duration = 0;
     bool sync = false;
     double time = 0;
+    std::vector<uint8_t> alpha;
 };
 
 class Interleaver {

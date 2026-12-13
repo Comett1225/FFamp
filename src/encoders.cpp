@@ -57,6 +57,7 @@ std::vector<EncoderInfo> encoders() {
 #ifdef ABSENT_LAME
     list.push_back({"libmp3lame", fourcc(".mp3"), Kind::Audio, false});
 #endif
+    list.push_back({"prores_ffamp", fourcc("ap4h"), Kind::Video, false});
     list.push_back({"flac", fourcc("fLaC"), Kind::Audio, false});
     return list;
 }

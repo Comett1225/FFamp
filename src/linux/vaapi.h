@@ -31,6 +31,7 @@ struct Va {
     decltype(&::vaPutImage) vaPutImage = nullptr;
     decltype(&::vaDeriveImage) vaDeriveImage = nullptr;
     bool d3d12 = false;
+    bool noEncode = false;
 };
 
 const Va* vaapi();

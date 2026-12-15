@@ -69,6 +69,7 @@ const Va* start() {
                 va.display = shown;
                 const char* name = vendor ? vendor(shown) : nullptr;
                 va.d3d12 = name && strstr(name, "D3D12");
+                va.noEncode = name && strstr(name, "i965") && strstr(name, "CherryView");
                 return &va;
             }
             terminate(shown);

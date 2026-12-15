@@ -25,7 +25,7 @@ struct Choice {
 
 Choice pick(bool hevc) {
     const Va* va = vaapi();
-    if (!va) return {};
+    if (!va || va->noEncode) return {};
     const std::vector<VAProfile> profiles = hevc ? std::vector<VAProfile>{VAProfileHEVCMain}
                                                  : std::vector<VAProfile>{VAProfileH264High, VAProfileH264Main, VAProfileH264ConstrainedBaseline};
     for (VAProfile profile : profiles) {

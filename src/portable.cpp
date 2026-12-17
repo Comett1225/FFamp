@@ -48,7 +48,14 @@ bool renameFile(const std::string& from, const std::string& to) {
     for (int tries = 0;; ++tries) {
         if (MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
         const DWORD why = GetLastError();
-        if (tries >= 40 || (why != ERROR_ACCESS_DENIED && why != ERROR_SHARING_VIOLATION && why != ERROR_LOCK_VIOLATION)) return false;
+        if (tries >= 40 || (why != ERROR_ACCESS_DENIED && why != ERROR_SHARING_VIOLATION && why != ERROR_LOCK_VIOLATION)) {
+            if (!CopyFileW(source.c_str(), target.c_str(), FALSE)) {
+                SetLastError(why);
+                return false;
+            }
+            DeleteFileW(source.c_str());
+            return true;
+        }
         Sleep(250);
     }
 }

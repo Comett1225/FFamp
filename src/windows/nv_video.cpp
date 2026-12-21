@@ -68,7 +68,7 @@ struct NvencEncoder : SoftEncoder {
     }
 
     const char* name() const override { return "nvenc"; }
-    uint32_t configType() const override { return fourcc("avcC"); }
+    uint32_t configType() const override { return spec.hevc ? fourcc("hvcC") : fourcc("avcC"); }
     std::vector<uint8_t> config() const override { return configBytes; }
     bool interpolating() const override { return fruc != nullptr; }
     std::string interpolationError() const override { return fruc ? fruc->error() : frucProblem; }
@@ -109,9 +109,10 @@ struct NvencEncoder : SoftEncoder {
             if (error) *error = statusText(status);
             return false;
         }
+        const GUID codec = spec.hevc ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID;
         NV_ENC_PRESET_CONFIG preset = { NV_ENC_PRESET_CONFIG_VER };
         preset.presetCfg.version = NV_ENC_CONFIG_VER;
-        status = fn.nvEncGetEncodePresetConfigEx(encoder, NV_ENC_CODEC_H264_GUID, NV_ENC_PRESET_P3_GUID, NV_ENC_TUNING_INFO_HIGH_QUALITY, &preset);
+        status = fn.nvEncGetEncodePresetConfigEx(encoder, codec, NV_ENC_PRESET_P3_GUID, NV_ENC_TUNING_INFO_HIGH_QUALITY, &preset);
         if (status != NV_ENC_SUCCESS) {
             if (error) *error = statusText(status);
             return false;
@@ -125,10 +126,15 @@ struct NvencEncoder : SoftEncoder {
         config.rcParams.maxBitRate = config.rcParams.averageBitRate * 2;
         config.rcParams.vbvBufferSize = config.rcParams.maxBitRate;
         config.rcParams.vbvInitialDelay = config.rcParams.vbvBufferSize;
-        config.encodeCodecConfig.h264Config.idrPeriod = config.gopLength;
-        config.encodeCodecConfig.h264Config.repeatSPSPPS = 1;
+        if (spec.hevc) {
+            config.encodeCodecConfig.hevcConfig.idrPeriod = config.gopLength;
+            config.encodeCodecConfig.hevcConfig.repeatSPSPPS = 1;
+        } else {
+            config.encodeCodecConfig.h264Config.idrPeriod = config.gopLength;
+            config.encodeCodecConfig.h264Config.repeatSPSPPS = 1;
+        }
         const Color color = spec.color.known ? spec.color : Color{true};
-        auto& vui = config.encodeCodecConfig.h264Config.h264VUIParameters;
+        auto& vui = spec.hevc ? config.encodeCodecConfig.hevcConfig.hevcVUIParameters : config.encodeCodecConfig.h264Config.h264VUIParameters;
         vui.videoSignalTypePresentFlag = 1;
         vui.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
         vui.videoFullRangeFlag = 0;
@@ -140,7 +146,7 @@ struct NvencEncoder : SoftEncoder {
         if (spec.interpolate) fruc = openNvFruc(spec.width, spec.height, &frucProblem);
 
         NV_ENC_INITIALIZE_PARAMS init = { NV_ENC_INITIALIZE_PARAMS_VER };
-        init.encodeGUID = NV_ENC_CODEC_H264_GUID;
+        init.encodeGUID = codec;
         init.presetGUID = NV_ENC_PRESET_P3_GUID;
         init.encodeWidth = uint32_t(spec.width);
         init.encodeHeight = uint32_t(spec.height);
@@ -256,20 +262,21 @@ struct NvencEncoder : SoftEncoder {
         if (status != NV_ENC_SUCCESS) return false;
         Packet packet;
         bool sync = false;
-        NalList sps, pps;
+        NalList vps, sps, pps;
         annexNals(static_cast<const uint8_t*>(bits.bitstreamBufferPtr), bits.bitstreamSizeInBytes, [&](const uint8_t* unit, size_t size) {
             if (!size) return;
-            const int type = unit[0] & 31;
-            if (type == 9) return;
-            if (type == 7) sps.emplace_back(unit, unit + size);
-            if (type == 8) pps.emplace_back(unit, unit + size);
-            if (type == 5 || type == 7) sync = true;
+            const int type = spec.hevc ? (unit[0] >> 1) & 63 : unit[0] & 31;
+            if (type == (spec.hevc ? 35 : 9)) return;
+            if (spec.hevc && type == 32) vps.emplace_back(unit, unit + size);
+            if (type == (spec.hevc ? 33 : 7)) sps.emplace_back(unit, unit + size);
+            if (type == (spec.hevc ? 34 : 8)) pps.emplace_back(unit, unit + size);
+            if (spec.hevc ? (type >= 16 && type <= 21) || type == 33 : type == 5 || type == 7) sync = true;
             const uint8_t prefix[4] = { uint8_t(size >> 24), uint8_t(size >> 16), uint8_t(size >> 8), uint8_t(size) };
             packet.data.insert(packet.data.end(), prefix, prefix + 4);
             packet.data.insert(packet.data.end(), unit, unit + size);
         });
         fn.nvEncUnlockBitstream(encoder, output);
-        if (configBytes.empty() && !sps.empty() && !pps.empty()) configBytes = buildAvcConfig(sps, pps);
+        if (configBytes.empty() && !sps.empty() && !pps.empty()) configBytes = spec.hevc ? buildHevcConfig(vps, sps, pps) : buildAvcConfig(sps, pps);
         if (packet.data.empty()) return true;
         packet.pts = packet.dts = pts;
         packet.duration = uint32_t(std::max<int64_t>(0, duration));
@@ -302,7 +309,7 @@ bool nvencAvailable() {
 }
 
 std::unique_ptr<SoftEncoder> openNvencEncoder(const EncodeSpec& spec, std::string* error) {
-    if (spec.hevc || spec.width <= 0 || spec.height <= 0 || (spec.width & 1) || (spec.height & 1)) return nullptr;
+    if (spec.width <= 0 || spec.height <= 0 || (spec.width & 1) || (spec.height & 1)) return nullptr;
     auto encoder = std::make_unique<NvencEncoder>();
     encoder->spec = spec;
     if (!encoder->open(error)) return nullptr;

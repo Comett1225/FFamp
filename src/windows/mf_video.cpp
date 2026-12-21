@@ -434,9 +434,9 @@ struct MfVideoEncoder : SoftEncoder {
         setValue(transform.Get(), CODECAPI_AVLowLatencyMode, 0);
     }
 
-    bool open(bool useHardware) {
+    bool open(bool useHardware, UINT32* from) {
         const GUID output = spec.hevc ? MFVideoFormat_HEVC : MFVideoFormat_H264;
-        transform = findTransform(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_NV12, output, useHardware, &label);
+        transform = findTransform(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_NV12, output, useHardware, &label, from);
         if (!transform) return false;
         hardware = useHardware;
         ComPtr<IMFAttributes> attributes;
@@ -681,13 +681,20 @@ std::unique_ptr<SoftEncoder> openPlatformEncoder(const EncodeSpec& spec, std::st
     if (!spec.hevc && spec.interpolate && !std::getenv("FFAMP_NO_NVENC")) {
         if (auto nvenc = openNvencEncoder(spec, error)) return nvenc;
     }
-    if (!mediaFoundation() || std::getenv("FFAMP_NO_SYSTEM_ENCODER")) return nullptr;
+    if (std::getenv("FFAMP_NO_SYSTEM_ENCODER")) return nullptr;
     if (!spec.hevc && int64_t(spec.width) * spec.height < 320 * 240) return nullptr;
     for (bool hardware : {true, false}) {
         if (!hardware && !spec.hevc) break;
-        auto encoder = std::make_unique<MfVideoEncoder>();
-        encoder->spec = spec;
-        if (encoder->open(hardware)) return encoder;
+        for (UINT32 next = 0, tried = UINT32(-1); mediaFoundation() && next != tried;) {
+            tried = next;
+            auto encoder = std::make_unique<MfVideoEncoder>();
+            encoder->spec = spec;
+            if (encoder->open(hardware, &next)) return encoder;
+            if (!encoder->transform) break;
+        }
+        if (hardware && !std::getenv("FFAMP_NO_NVENC")) {
+            if (auto nvenc = openNvencEncoder(spec, nullptr)) return nvenc;
+        }
     }
     if (error) *error = !spec.hevc ? "the system has no hardware H.264 encoder for these settings" : systemVideoEncoder(true) ? "the system HEVC encoder refused these settings" : "this system has no HEVC encoder";
     return nullptr;

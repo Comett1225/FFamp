@@ -1,4 +1,5 @@
 #include "mf.h"
+#include <dxgi.h>
 #include <cstdlib>
 #include <mutex>
 
@@ -68,7 +69,23 @@ bool transformExists(const GUID& category, const GUID& major, const GUID& input,
     return false;
 }
 
-ComPtr<IMFTransform> findTransform(const GUID& category, const GUID& major, const GUID& input, const GUID& output, bool hardware, std::string* name) {
+static bool vendorPresent(IMFActivate* item) {
+    WCHAR* text = nullptr;
+    UINT32 length = 0;
+    if (FAILED(item->GetAllocatedString(MFT_ENUM_HARDWARE_VENDOR_ID_Attribute, &text, &length))) return true;
+    const UINT vendor = length > 4 ? UINT(wcstoul(text + 4, nullptr, 16)) : 0;
+    CoTaskMemFree(text);
+    ComPtr<IDXGIFactory1> factory;
+    if (!vendor || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return true;
+    ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_ADAPTER_DESC1 desc{};
+        if (SUCCEEDED(adapter->GetDesc1(&desc)) && desc.VendorId == vendor) return true;
+    }
+    return false;
+}
+
+ComPtr<IMFTransform> findTransform(const GUID& category, const GUID& major, const GUID& input, const GUID& output, bool hardware, std::string* name, UINT32* from) {
     const MediaFoundation* mf = mediaFoundation();
     if (!mf || !comReady()) return nullptr;
     MFT_REGISTER_TYPE_INFO in{major, input}, out{major, output};
@@ -77,8 +94,11 @@ ComPtr<IMFTransform> findTransform(const GUID& category, const GUID& major, cons
     UINT32 count = 0;
     if (FAILED(mf->enumerate(category, flags, &in, output == GUID_NULL ? nullptr : &out, &list, &count))) return nullptr;
     ComPtr<IMFTransform> chosen;
+    const UINT32 start = from ? *from : 0;
+    if (from) *from = count;
     for (UINT32 i = 0; i < count; ++i) {
-        if (!chosen && SUCCEEDED(list[i]->ActivateObject(IID_PPV_ARGS(&chosen)))) {
+        if (i >= start && !chosen && (!hardware || vendorPresent(list[i])) && SUCCEEDED(list[i]->ActivateObject(IID_PPV_ARGS(&chosen)))) {
+            if (from) *from = i + 1;
             if (name) {
                 WCHAR* text = nullptr;
                 UINT32 length = 0;

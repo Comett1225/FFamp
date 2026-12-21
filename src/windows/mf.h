@@ -28,7 +28,7 @@ struct MediaFoundation {
 const MediaFoundation* mediaFoundation();
 bool comReady();
 bool transformExists(const GUID& category, const GUID& major, const GUID& input, const GUID& output, bool hardwareOnly = false);
-ComPtr<IMFTransform> findTransform(const GUID& category, const GUID& major, const GUID& input, const GUID& output, bool hardware, std::string* name);
+ComPtr<IMFTransform> findTransform(const GUID& category, const GUID& major, const GUID& input, const GUID& output, bool hardware, std::string* name, UINT32* from = nullptr);
 bool sendSample(IMFTransform* transform, const uint8_t* data, size_t size, int64_t time, int64_t duration, bool key, HRESULT* result = nullptr, bool fresh = false);
 bool annexB(const uint8_t* data, size_t size, int lengthSize, std::vector<uint8_t>& out);
 std::vector<uint8_t> parameterSets(uint32_t configType, const std::vector<uint8_t>& config);

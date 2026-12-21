@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <deque>
 #include <mutex>
+#include <thread>
 
 namespace absent {
 
@@ -290,16 +291,20 @@ struct VideoEncoder::Impl {
     }
 
     bool submit(CVPixelBufferRef buffer, int64_t pts, int64_t duration) {
-        OSStatus status = encodeOne(buffer, pts, duration);
-        if (status == kVTInvalidSessionErr && rebuild()) status = encodeOne(buffer, pts, duration);
-        return status == noErr;
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            if (attempt > 1) std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            if ((!attempt || rebuild()) && encodeOne(buffer, pts, duration) == noErr) return true;
+        }
+        return false;
     }
 
     bool submitI420(const uint8_t* data, int64_t pts, int64_t duration) {
         if (!session && !rebuild()) return false;
         CVPixelBufferPoolRef pool = VTCompressionSessionGetPixelBufferPool(session);
+        if (!pool && rebuild()) pool = VTCompressionSessionGetPixelBufferPool(session);
         CVPixelBufferRef buffer = nullptr;
-        if (!pool || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &buffer) != kCVReturnSuccess) return false;
+        if ((!pool || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &buffer) != kCVReturnSuccess) &&
+            CVPixelBufferCreate(nullptr, size_t(spec.width), size_t(spec.height), kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nullptr, &buffer) != kCVReturnSuccess) return false;
         CVPixelBufferLockBaseAddress(buffer, 0);
         const size_t w = size_t(spec.width), h = size_t(spec.height);
         const size_t cw = (w + 1) / 2, ch = (h + 1) / 2;

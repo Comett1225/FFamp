@@ -1,3 +1,4 @@
+#include "../parallel.h"
 #include "soft_video.h"
 #include "h264/h264_ffamp.h"
 #include <cstdlib>
@@ -78,7 +79,7 @@ std::unique_ptr<SoftDecoder> openH264(const std::vector<uint8_t>& config, std::s
         return nullptr;
     }
     const char* wanted = std::getenv("FFAMP_H264_THREADS");
-    const int threads = wanted ? std::atoi(wanted) : 0;
+    const int threads = wanted ? std::atoi(wanted) : workerLimit();
     const bool slices = std::getenv("FFAMP_H264_SLICES") != nullptr;
     auto decoder = std::make_unique<OwnH264Decoder>();
     decoder->decoder = ffamp_h264_open(config.data(), int(config.size()), threads, slices ? FFAMP_H264_SLICE_THREADS : FFAMP_H264_FRAME_THREADS);

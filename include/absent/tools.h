@@ -24,6 +24,7 @@ struct CompressJob {
     bool software = false;
     double keySeconds = 1;
     bool reorder = true;
+    bool quiet = false;
 };
 
 bool compress(const CompressJob& job, const Progress& progress, std::string* error = nullptr);

@@ -71,10 +71,29 @@ Pool& pool() {
 
 }
 
-size_t parallelWidth() { return pool().helpers + 1; }
+static thread_local int gLimit = 0;
 
-int encoderThreads() { return int(std::max(2u, std::thread::hardware_concurrency()) - 1); }
+int workerLimit() { return gLimit; }
 
-void parallelFor(size_t count, const std::function<void(size_t)>& job) { pool().run(count, job); }
+int workerCores() {
+    const int cores = int(std::max(1u, std::thread::hardware_concurrency()));
+    return gLimit > 0 ? std::min(gLimit, cores) : cores;
+}
+
+QuietWork::QuietWork(int limit) : before(gLimit) { gLimit = limit; }
+
+QuietWork::~QuietWork() { gLimit = before; }
+
+size_t parallelWidth() { return gLimit > 0 ? 1 : pool().helpers + 1; }
+
+int encoderThreads() { return gLimit > 0 ? gLimit : int(std::max(2u, std::thread::hardware_concurrency()) - 1); }
+
+void parallelFor(size_t count, const std::function<void(size_t)>& job) {
+    if (gLimit > 0) {
+        for (size_t i = 0; i < count; ++i) job(i);
+        return;
+    }
+    pool().run(count, job);
+}
 
 }

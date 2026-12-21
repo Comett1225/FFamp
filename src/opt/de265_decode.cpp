@@ -1,3 +1,4 @@
+#include "../parallel.h"
 #include "soft_video.h"
 #ifdef ABSENT_DE265
 #include "nal.h"
@@ -29,7 +30,7 @@ struct De265Decoder : SoftDecoder {
         if (!context) return false;
         de265_set_parameter_bool(context, DE265_DECODER_PARAM_SUPPRESS_FAULTY_PICTURES, 1);
         de265_set_limit_TID(context, 100);
-        de265_start_worker_threads(context, int(std::clamp(std::thread::hardware_concurrency(), 1u, 16u)));
+        de265_start_worker_threads(context, std::clamp(workerCores(), 1, 16));
         primed = false;
         return true;
     }

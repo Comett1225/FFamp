@@ -1,3 +1,4 @@
+#include "../parallel.h"
 #include "absent/media.h"
 #include "nal.h"
 #include "readers.h"
@@ -666,7 +667,7 @@ struct VideoDecoder::Impl {
         if (softMask) file->readAlpha(*track, index, job.mask);
         ++fed;
         if (!queue) return decodeSoft(job);
-        if (!worker.joinable()) worker = std::thread([this] { work(); });
+        if (!worker.joinable()) worker = std::thread([this, limit = workerLimit()] { const QuietWork quiet(limit); work(); });
         {
             std::lock_guard<std::mutex> hold(lock);
             jobs.push_back(std::move(job));

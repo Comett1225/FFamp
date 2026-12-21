@@ -1,3 +1,4 @@
+#include "../parallel.h"
 #include "soft_video.h"
 #ifdef ABSENT_VPX
 #include <algorithm>
@@ -55,7 +56,7 @@ std::unique_ptr<SoftDecoder> openVpxDecoder(bool vp8, std::string* error) {
     std::unique_ptr<VpxDecoder> decoder(new VpxDecoder);
     decoder->vp8 = vp8;
     vpx_codec_dec_cfg_t settings = {};
-    settings.threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
+    settings.threads = (unsigned)std::clamp(workerCores(), 1, 16);
     if (vpx_codec_dec_init(&decoder->context, vp8 ? vpx_codec_vp8_dx() : vpx_codec_vp9_dx(), &settings, 0) != VPX_CODEC_OK) {
         if (error) *error = "the VP8/VP9 decoder did not start";
         return nullptr;

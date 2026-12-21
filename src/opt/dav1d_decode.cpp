@@ -1,3 +1,4 @@
+#include "../parallel.h"
 #include "soft_video.h"
 #ifdef ABSENT_DAV1D
 #include <cerrno>
@@ -116,6 +117,7 @@ std::unique_ptr<SoftDecoder> openDav1d(int delay, std::string* error) {
     Dav1dSettings settings;
     dav1d_default_settings(&settings);
     settings.max_frame_delay = delay;
+    settings.n_threads = workerLimit();
     settings.frame_size_limit = 8192u * 8192u;
     settings.logger.callback = quiet;
     std::unique_ptr<Dav1dDecoder> decoder(new Dav1dDecoder);

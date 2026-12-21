@@ -1,3 +1,4 @@
+#include "parallel.h"
 #include "soft_video.h"
 #include <algorithm>
 #include <atomic>
@@ -69,6 +70,7 @@ struct Crew {
     }
 
     void run(int count, const std::function<void(int, int)>& job) {
+        if (workerLimit() > 0) return job(0, count);
         std::lock_guard<std::mutex> mine(turn);
         {
             std::unique_lock<std::mutex> hold(lock);

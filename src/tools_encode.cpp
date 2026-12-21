@@ -1,4 +1,6 @@
+#include "parallel.h"
 #include "tools_common.h"
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -198,6 +200,7 @@ double frameRate(const Track& track) {
 }
 
 bool compress(const CompressJob& job, const Progress& progress, std::string* error) {
+    const QuietWork quiet(job.quiet ? std::clamp(int(std::thread::hardware_concurrency()) / 8, 1, 2) : workerLimit());
     if (sameFile(job.input, job.output)) return fail(error, "the output would replace the input");
     Clip in;
     if (!in.open(job.input, error)) return false;

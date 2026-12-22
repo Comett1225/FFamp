@@ -345,16 +345,27 @@ struct VideoDecoder::Impl {
     std::vector<uint32_t> keys;
     int concealing = 0;
     std::vector<bool> lost;
+    Frame held;
+    uint32_t heldFrom = kNone;
 
     Frame concealed(VideoDecoder& owner, uint32_t index) {
         uint32_t earlier = index;
         while (earlier > 0 && lost[earlier]) --earlier;
+        earlier -= std::min(earlier, (1u << concealing) - 1);
+        while (earlier > 0 && lost[earlier]) --earlier;
         const bool none = lost[earlier];
-        if ((none && concealing) || concealing >= 30) return {};
+        if ((none && concealing) || concealing >= 6) return {};
         ++concealing;
-        if (soft) next = kNone;
         Frame shown;
-        if (!none) shown = owner.frame(earlier);
+        if (!none && heldFrom == earlier) shown = held;
+        else if (soft) next = kNone;
+        if (!none && !shown) {
+            shown = owner.frame(earlier);
+            if (!lost[earlier]) {
+                held = shown;
+                heldFrom = earlier;
+            }
+        }
         for (uint32_t later = index + 1; none && !shown && later < list.size() && later <= index + 30; ++later) shown = owner.frame(later);
         --concealing;
         last = index;
@@ -1050,6 +1061,7 @@ Frame VideoDecoder::frame(uint32_t index) {
         ++d.renewals;
         d.next = kNone;
         d.lost.clear();
+        d.heldFrom = kNone;
         return frame(index);
     }
     if (!buffer) {

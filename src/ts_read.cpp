@@ -743,7 +743,7 @@ private:
     Walker reading;
 
     bool collect(uint64_t offset, uint8_t skip, uint16_t pid, uint8_t* out, size_t raw) {
-        reading.start(offset, shape.size * 256);
+        reading.start(offset, shape.size * std::clamp<size_t>(raw / 32, 8, 256));
         Pes pes;
         pes.state = Pes::State::Payload;
         int counter = -1;

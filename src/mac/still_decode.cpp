@@ -19,7 +19,7 @@ struct StillDecoder : SoftDecoder {
         CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, nullptr) : nullptr;
         bool done = false;
         const size_t width = image ? CGImageGetWidth(image) : 0, height = image ? CGImageGetHeight(image) : 0;
-        if (width > 0 && height > 0 && width <= 32768 && height <= 32768) {
+        if (width > 0 && height > 0 && width <= 32768 && height <= 32768 && width * height <= kStillPixels) {
             pixels.resize(width * height * 4);
             CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
             CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, space, uint32_t(kCGImageAlphaNoneSkipFirst) | uint32_t(kCGBitmapByteOrder32Little));

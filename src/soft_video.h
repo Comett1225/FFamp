@@ -5,6 +5,8 @@
 
 namespace absent {
 
+inline constexpr size_t kStillPixels = 64u << 20;
+
 struct Picture {
     const uint8_t* plane[3] = {nullptr, nullptr, nullptr};
     size_t stride[3] = {0, 0, 0};

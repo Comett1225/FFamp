@@ -404,8 +404,12 @@ void header(View v, Track& track) {
     v.skip(16);
     int32_t a = int32_t(v.u32());
     int32_t b = int32_t(v.u32());
+    v.skip(4);
+    int32_t c = int32_t(v.u32());
+    int32_t d = int32_t(v.u32());
     if (!v.ok || (a == 0 && b == 0)) return;
-    double angle = std::atan2(double(b), double(a)) * 180.0 / 3.14159265358979323846;
+    const double across = double(a) * d - double(b) * c < 0 ? -double(a) : double(a);
+    double angle = std::atan2(double(b), across) * 180.0 / 3.14159265358979323846;
     track.rotation = ((int(std::lround(angle / 90.0)) * 90) % 360 + 360) % 360;
 }
 

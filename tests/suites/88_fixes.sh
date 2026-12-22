@@ -14,6 +14,14 @@ kept_after() { printf keep > "$1" && ! "${@:2}" > /dev/null 2>&1 && [ "$(cat "$1
 head -c 1000 /dev/zero > $FX/short.raw
 check "fixes: frames-in with an incomplete frame keeps the file already at the output" kept_after $FX/kept_in.mp4 $A frames-in $FX/kept_in.mp4 --size 64x64 --fps 30 --in $FX/short.raw
 check "fixes: speech from a missing file keeps the file already at the output" kept_after $FX/kept_speech.wav $A speech $FX/no_such_voice.wav $FX/kept_speech.wav
+turned() { python3 -c 'import struct, sys
+b = bytearray(open(sys.argv[1], "rb").read()); i = b.find(b"tkhd") + 4; m = i + 40 + (12 if b[i] else 0)
+for k, v in zip((0, 1, 3, 4), sys.argv[4:]): b[m + k * 4:m + k * 4 + 4] = struct.pack(">i", int(v) * 65536)
+open(sys.argv[2], "wb").write(b)' fixtures/tools/clip.mp4 $FX/turned.mp4 - "${@:2}" && $A probe $FX/turned.mp4 | grep -q "rotation $1 "; }
+check "fixes: a clip mirrored left to right stays upright" turned 0 -1 0 0 1
+check "fixes: a clip mirrored top to bottom is turned by 180" turned 180 1 0 0 -1
+check "fixes: a mirrored portrait clip is turned by 90" turned 90 0 1 1 0
+check "fixes: a clip turned by 180 without a mirror still is" turned 180 -1 0 0 -1
 if have_ffmpeg; then
     decoded_bytes() { [ "$($FFMPEG -nostdin -v error -i "$1" -f s16le - | wc -c | tr -d ' ')" = "$2" ]; }
     stated_length() { [ "$($FFPROBE -v error -show_entries format=duration -of csv=p=0 "$1" 2> /dev/null)" = "$2" ]; }

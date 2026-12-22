@@ -481,7 +481,7 @@ struct ParameterSets {
     }
 };
 
-bool sameStream(const Track& a, const Track& b) { return a.codec == b.codec && a.sampleRate == b.sampleRate && a.channels == b.channels; }
+bool sameStream(const Track& a, const Track& b) { return a.codec == b.codec && a.sampleRate == b.sampleRate && a.channels == b.channels && a.width == b.width && a.height == b.height && a.rotation == b.rotation; }
 
 }
 

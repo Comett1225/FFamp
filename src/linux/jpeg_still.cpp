@@ -115,7 +115,7 @@ struct JpegStill : SoftDecoder {
             return false;
         }
         jpeg_mem_src(&info, data, static_cast<unsigned long>(size));
-        if (jpeg_read_header(&info, TRUE) != JPEG_HEADER_OK || info.image_width > 32768 || info.image_height > 32768) {
+        if (jpeg_read_header(&info, TRUE) != JPEG_HEADER_OK || info.image_width > 32768 || info.image_height > 32768 || size_t(info.image_width) * info.image_height > kStillPixels) {
             jpeg_abort_decompress(&info);
             return false;
         }

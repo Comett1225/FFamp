@@ -17,7 +17,7 @@ struct WicStill : SoftDecoder {
     bool planar(IWICBitmapFrameDecode* frame, int64_t stamp, const PictureSink& sink) {
         ComPtr<IWICPlanarBitmapSourceTransform> transform;
         UINT width = 0, height = 0;
-        if (FAILED(frame->QueryInterface(IID_PPV_ARGS(&transform))) || FAILED(frame->GetSize(&width, &height)) || !width || !height || width > 32768 || height > 32768) return false;
+        if (FAILED(frame->QueryInterface(IID_PPV_ARGS(&transform))) || FAILED(frame->GetSize(&width, &height)) || !width || !height || width > 32768 || height > 32768 || size_t(width) * height > kStillPixels) return false;
         WICPixelFormatGUID formats[3] = {GUID_WICPixelFormat8bppY, GUID_WICPixelFormat8bppCb, GUID_WICPixelFormat8bppCr};
         WICBitmapPlaneDescription described[3] = {};
         UINT w = width, h = height;
@@ -69,7 +69,7 @@ struct WicStill : SoftDecoder {
         }
         if (planar(frame.Get(), stamp, sink)) return true;
         if (FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGR, frame.Get(), &converted)) || FAILED(converted->GetSize(&width, &height)) || !width || !height ||
-            width > 32768 || height > 32768) {
+            width > 32768 || height > 32768 || size_t(width) * height > kStillPixels) {
             return false;
         }
         const size_t count = size_t(width) * height;

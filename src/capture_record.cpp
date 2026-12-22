@@ -172,7 +172,13 @@ void CaptureRecorder::video(const Picture& picture, void* pixelBuffer, double se
     if (pixelBuffer) {
         ok = encoder->encodePixelBuffer(pixelBuffer, pts, duration);
     } else {
-        pictureToI420(picture, planar);
+        std::vector<uint8_t> bgra;
+        if (picture.color.full && pictureToLayout(picture, picture.width, picture.height, PixelLayout::Bgra, bgra)) {
+            planar.resize(pixelBytes(PixelLayout::I420, picture.width, picture.height));
+            bgraToI420(bgra.data(), size_t(picture.width) * 4, picture.width, picture.height, planar.data());
+        } else {
+            pictureToI420(picture, planar);
+        }
         ok = encoder->encodeI420(planar.data(), pts, duration);
     }
     if (!ok || !drain()) {

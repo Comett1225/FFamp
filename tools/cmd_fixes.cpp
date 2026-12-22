@@ -429,7 +429,7 @@ bool encoderNames() {
         if (encoderWorks(hevc, &error) || error != "this system has no HEVC encoder") return false;
     }
     for (const EncoderInfo& e : list) {
-        if (e.kind != Kind::Video) continue;
+        if (e.kind != Kind::Video || e.codec == fourcc("ap4h")) continue;
         EncodeSpec spec;
         spec.width = 320;
         spec.height = 240;

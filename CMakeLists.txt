@@ -128,6 +128,9 @@ if(NOT APPLE AND NOT ANDROID)
     target_link_libraries(ffamp PRIVATE ffamp_lib)
 endif()
 
+if(ANDROID)
+    target_compile_definitions(ffamp_lib PRIVATE _FILE_OFFSET_BITS=64)
+endif()
 file(GLOB ANDROID_SOURCES CONFIGURE_DEPENDS src/android/*.cpp)
 target_sources(ffamp_lib PRIVATE ${ANDROID_SOURCES})
 

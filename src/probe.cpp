@@ -389,6 +389,7 @@ Look lookOf(Reader& reader, const Track& t) {
         look.codec = own;
         if (c == fourcc("FFVH")) look.codec = "ffvhuff";
         else if (c == fourcc("HYMT")) look.codec = "hymt";
+        else if (c == fourcc("CFHD") || c == fourcc("cfhd")) look.codec = "cfhd";
         else if (c == fourcc("v210")) look.pixels = "yuv422p10le";
         else if (c == fourcc("Hap1") || c == fourcc("HapY")) look.pixels = "rgb0";
         else if (c == fourcc("Hap5") || c == fourcc("HapM")) look.pixels = "rgba";

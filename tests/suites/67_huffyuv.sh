@@ -17,7 +17,7 @@ yuv411p 2 1
 yuv410p 2 2
 yuv440p 1 2
 TABLE
-for f in hf_rgba_left.avi hf_rgba_plane.avi hf_yuva420p.mkv hf_yuva444p.mkv hf_yuva422p10le.mkv; do check "alpha of $f" python3 planes_check.py $HF/$f 0 0 alpha; done
+for f in hf_rgba_left.avi hf_rgba_plane.avi hf_yuva420p.mkv hf_yuva444p.mkv hf_yuva422p10le.mkv; do check "alpha of $f" python3 planes_check.py $HF/$f 0 0 alpha 1023; done
 for f in hf_422_median.avi hf_420_tall_median.mkv hf_rgba_plane.avi hf_mt_yuv.avi; do check "random frames of $f equal the straight decode" python3 comparex.py selfseek $HF/$f 12 3; done
 check "frame times of HuffYUV in AVI follow ffprobe's" python3 avi_check.py times $HF/hf_422_median.avi
 for f in hf_422_median.avi hf_420_tall_median.mkv hf_rgba_plane.avi hf_context.avi hf_mt_yuv.avi hf_old_19.avi hf_gbrp16le.mkv; do check "damaged copies of $f decode or fail cleanly" python3 comparex.py fuzz $HF/$f $HF_FUZZ 7; done

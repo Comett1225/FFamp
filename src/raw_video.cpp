@@ -273,6 +273,7 @@ const char* ownVideoName(uint32_t c) {
     if (c == fourcc("v210")) return "v210";
     if (c == fourcc("FFV1")) return "ffv1";
     if (c == fourcc("HFYU") || c == fourcc("FFVH") || c == fourcc("HYMT")) return "huffyuv";
+    if (c == fourcc("CFHD") || c == fourcc("cfhd")) return "cineform";
     if (c == fourcc("cvid")) return "cinepak";
     if (c == fourcc("FLV1")) return "flv1";
     if ((c >> 8) == 0x486170) return "hap";
@@ -300,6 +301,7 @@ std::unique_ptr<SoftDecoder> openOwnVideo(const Track& track, std::string* error
     if (kind == "hap") return openHap(track, error);
     if (kind == "utvideo") return openUtVideo(track, error);
     if (kind == "huffyuv") return openHuffyuv(track, error);
+    if (kind == "cineform") return openCineform(track);
     if (kind == "ffv1") return openFfv1(track, error);
     if (error) *error = "video codec not supported by this decoder";
     return nullptr;

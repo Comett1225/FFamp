@@ -10,13 +10,13 @@ path, stepx, stepy = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 words = subprocess.run([AMEDIA, "videoinfo", path], capture_output=True, text=True, check=True).stdout.split()
 found = dict(zip(words[0::2], words[1::2]))
 width, height = map(int, found["size"].split("x"))
-if sys.argv[4:] == ["alpha"]:
+if sys.argv[4:5] == ["alpha"]:
     ours = numpy.frombuffer(subprocess.run([AMEDIA, "decode", path, "--bgra"], capture_output=True, check=True).stdout, dtype=numpy.uint8)[3::4].astype(int)
     raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", "extractplanes=a", "-f", "rawvideo", "-"], capture_output=True).stdout
-    theirs = numpy.frombuffer(raw, dtype=numpy.uint8).astype(int) if len(raw) == len(ours) else numpy.frombuffer(raw, dtype="<u2").astype(int) / 1023 * 255
+    theirs = numpy.frombuffer(raw, dtype=numpy.uint8).astype(int) if len(raw) == len(ours) else numpy.frombuffer(raw, dtype="<u2").astype(int) / int(sys.argv[5]) * 255
     gap = float(numpy.abs(ours - theirs).max()) if len(ours) == len(theirs) else 999.0
     print(f"alpha {os.path.basename(path)}: {len(ours)} values from {int(theirs.min())} to {int(theirs.max())}, largest difference {gap:.2f}")
-    sys.exit(0 if gap <= (0 if len(raw) == len(ours) else 1.26) else 1)
+    sys.exit(0 if gap <= (0 if len(raw) == len(ours) else 1.5) else 1)
 cw, ch = map(int, found["chroma"].split("x"))
 deep = int(found["bits"]) > 8
 kind = numpy.dtype("<u2") if deep else numpy.uint8

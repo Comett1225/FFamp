@@ -190,6 +190,18 @@ def huff():
         avi("hf_mt_%s.avi" % predict, b"HYMT", 320, 240, struct.unpack("<H", plain[at + 14:at + 16])[0], plain[at + 40:at + room], [frame] * 2)
 
 
+def cfhd():
+    make("cf_422.mov", *video("640x352", "25", "1"), "-c:v", "cfhd", "-pix_fmt", "yuv422p10le")
+    make("cf_422.avi", *video("640x352", "25", "0.4"), *sound(48000, "0.4"), "-c:v", "cfhd", "-pix_fmt", "yuv422p10le")
+    make("cf_422.mkv", *video("640x352", "25", "0.4"), "-c:v", "cfhd", "-pix_fmt", "yuv422p10le")
+    make("cf_hd.mov", *video("1920x1080", "25", "0.2"), "-c:v", "cfhd", "-pix_fmt", "yuv422p10le", "-quality", "film3+")
+    make("cf_small.mov", *video("160x98", "25", "0.4"), "-c:v", "cfhd", "-pix_fmt", "yuv422p10le", "-quality", "low")
+    make("cf_444.mov", *video("640x352", "25", "0.4"), "-c:v", "cfhd", "-pix_fmt", "gbrp12le")
+    make("cf_4444.mov", *video("640x352", "25", "0.4"), "-vf", "format=gbrap12le,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='mod(X*8+Y,4096)'", "-c:v", "cfhd", "-pix_fmt", "gbrap12le", "-quality", "film3+")
+    for name, old, new in (("fields", b"\0\x44\0\1", b"\0\x44\0\0"), ("steps", b"\0\x48\0\1", b"\0\x48\0\x12"), ("plain", b"\0\x34\0\3", b"\0\x34\0\5")):
+        craft("cf_%s.mov" % name, data("cf_422.mov").replace(old, new))
+
+
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:
     globals()[group]()

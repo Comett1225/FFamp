@@ -54,3 +54,14 @@ GAP_TABLE
 - Every picture is a key frame. Odd picture sizes with subsampled colour are refused.
 - One thread per picture except HuffYUV MT, because a picture is one long bit string: about 30 ms for a noisy 1920x1080 picture on
   an M-series Mac, the same as FFmpeg with one thread.
+
+## CineForm (`src/cineform_decode.cpp`, codec `CFHD`, backend `cineform`)
+
+- In MOV, AVI and Matroska. 4:2:2 at 10 bits, RGB and RGBA at 12 bits (rounded to 10 like everything deeper in FFamp), progressive
+  and interlaced. Every picture is a key frame.
+- Refused: CineForm RAW (Bayer pictures) and the two-picture "3D" transform of old CineForm AVI files. FFmpeg's encoder writes
+  neither, so there was nothing to check a decoder against.
+- Every band's coefficients are decoded side by side: the parser looks ahead for the band's trailer tag and every band must end
+  exactly there, else the picture is read again band after band. A noisy 1920x1080 picture takes about 10 ms on an M-series Mac.
+- Not checked against real camera files: peak tables and the second coefficient pass, which GoPro's encoder can write and FFmpeg's
+  never does.

@@ -2,8 +2,11 @@
 #include "readers.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <mutex>
 #include "portable.h"
 #if defined(__ANDROID__)
 #include <sys/stat.h>
@@ -48,6 +51,8 @@ int windowClose(void* cookie) {
 #endif
 
 const size_t kWindow = 16384;
+const auto kWorthSharing = std::chrono::milliseconds(20);
+const size_t kIndexesKept = 2;
 
 void put(Tags& tags, const std::string& key, const std::string& value) {
     if (!value.empty() && !tags.count(key)) tags[key] = value;
@@ -169,7 +174,36 @@ FILE* openRead(const std::string& path) {
     return openFile(path, "rb");
 }
 
-Source::~Source() { if (file) fclose(file); }
+Source::~Source() { close(); }
+
+void Source::close() {
+    if (file) fclose(file);
+    file = nullptr;
+}
+
+std::shared_ptr<void> sharedIndex(const std::string& path, const std::function<std::shared_ptr<void>()>& build) {
+    struct Shelved {
+        FileMark mark;
+        std::weak_ptr<void> live;
+        std::shared_ptr<void> kept;
+    };
+    static std::mutex& lock = *new std::mutex;
+    static std::deque<Shelved>& shelf = *new std::deque<Shelved>;
+    FileMark mark;
+    const bool known = fileMark(path, mark);
+    if (known) {
+        std::lock_guard<std::mutex> hold(lock);
+        for (const Shelved& item : shelf) if (item.mark == mark) if (auto index = item.live.lock()) return index;
+    }
+    const auto begun = std::chrono::steady_clock::now();
+    std::shared_ptr<void> index = build();
+    if (!index || !known || std::chrono::steady_clock::now() - begun < kWorthSharing) return index;
+    std::lock_guard<std::mutex> hold(lock);
+    std::erase_if(shelf, [&](const Shelved& item) { return item.live.expired() || item.mark == mark; });
+    shelf.push_front({mark, index, index});
+    for (size_t i = kIndexesKept; i < shelf.size(); ++i) shelf[i].kept.reset();
+    return index;
+}
 
 bool Source::open(const std::string& path) {
     file = openRead(path);

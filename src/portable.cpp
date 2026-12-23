@@ -81,6 +81,18 @@ int64_t fileBytes(const std::string& path) {
     return _wstat64(native(path).c_str(), &status) == 0 ? int64_t(status.st_size) : 0;
 }
 
+bool fileMark(const std::string& path, FileMark& mark) {
+    HANDLE handle = CreateFileW(native(path).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool known = GetFileInformationByHandle(handle, &info) != 0;
+    CloseHandle(handle);
+    const auto joined = [](DWORD high, DWORD low) { return (uint64_t(high) << 32) | low; };
+    mark = {info.dwVolumeSerialNumber, joined(info.nFileIndexHigh, info.nFileIndexLow), joined(info.nFileSizeHigh, info.nFileSizeLow),
+        int64_t(joined(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime))};
+    return known;
+}
+
 bool utcParts(time_t seconds, struct tm& parts) { return gmtime_s(&parts, &seconds) == 0; }
 #else
 FILE* openFile(const std::string& path, const char* mode) { return fopen(path.c_str(), mode); }
@@ -99,6 +111,18 @@ bool sameFile(const std::string& a, const std::string& b) {
 int64_t fileBytes(const std::string& path) {
     struct stat status;
     return stat(path.c_str(), &status) == 0 ? int64_t(status.st_size) : 0;
+}
+
+bool fileMark(const std::string& path, FileMark& mark) {
+    struct stat status;
+    if (stat(path.c_str(), &status) != 0) return false;
+#ifdef __APPLE__
+    const struct timespec changed = status.st_mtimespec;
+#else
+    const struct timespec changed = status.st_mtim;
+#endif
+    mark = {uint64_t(status.st_dev), uint64_t(status.st_ino), uint64_t(status.st_size), int64_t(changed.tv_sec) * 1000000000 + changed.tv_nsec};
+    return true;
 }
 
 bool utcParts(time_t seconds, struct tm& parts) { return gmtime_r(&seconds, &parts) != nullptr; }

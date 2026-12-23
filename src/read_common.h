@@ -2,6 +2,8 @@
 #include "absent/media.h"
 #include "bytes.h"
 #include <cstdio>
+#include <functional>
+#include <memory>
 
 namespace absent {
 
@@ -19,6 +21,7 @@ class Source {
 public:
     ~Source();
     bool open(const std::string& path);
+    void close();
     uint64_t size() const { return total; }
     const uint8_t* view(uint64_t at, size_t count);
     bool read(uint64_t at, uint8_t* out, size_t count);
@@ -31,6 +34,8 @@ private:
     uint64_t heldAt = 0;
     std::vector<uint8_t> held;
 };
+
+std::shared_ptr<void> sharedIndex(const std::string& path, const std::function<std::shared_ptr<void>()>& build);
 
 class FileReader : public Reader {
 public:

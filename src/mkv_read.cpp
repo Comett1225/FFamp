@@ -352,7 +352,7 @@ uint32_t samplesIn(Lane& lane, const uint8_t* p, size_t have, uint32_t size) {
     return 0;
 }
 
-class MatroskaReader : public FileReader {
+class MatroskaIndex : public FileReader {
 public:
     std::vector<Lane> lanes;
     uint64_t scale = 1000000;
@@ -361,10 +361,10 @@ public:
     uint64_t maskAt = 0;
     uint64_t maskSize = 0;
 
-    bool readAlpha(const Track& track, uint32_t index, std::vector<uint8_t>& out) override {
+    bool alphaFrom(Source& file, const Track& track, uint32_t index, std::vector<uint8_t>& out) const {
         for (const Lane& l : lanes) {
             if (l.track.id != track.id) continue;
-            return index < l.masks.size() && l.masks[index].second && source.load(l.masks[index].first, l.masks[index].second, out, 64u << 20);
+            return index < l.masks.size() && l.masks[index].second && file.load(l.masks[index].first, l.masks[index].second, out, 64u << 20);
         }
         return false;
     }
@@ -376,7 +376,7 @@ public:
         return nullptr;
     }
 
-    bool read(const Track& track, uint32_t index, uint8_t* out) override {
+    bool readFrom(Source& file, const Track& track, uint32_t index, uint8_t* out) const {
         if (index >= track.samples.size()) return false;
         const Sample& s = track.samples[index];
         const Lane* found = nullptr;
@@ -392,7 +392,7 @@ public:
             out += 8;
         }
         if (!found->prefix.empty()) memcpy(out, found->prefix.data(), found->prefix.size());
-        return source.read(s.offset, out + found->prefix.size(), s.size - added);
+        return file.read(s.offset, out + found->prefix.size(), s.size - added);
     }
 
     void info(View v) {
@@ -697,7 +697,7 @@ public:
     void finish(Lane& lane);
 };
 
-void MatroskaReader::finish(Lane& lane) {
+void MatroskaIndex::finish(Lane& lane) {
     if (lane.track.codec == fourcc("TTA1")) {
         Track& t = lane.track;
         const double nanoseconds = length > 0 ? length * double(scale) : 0;
@@ -810,14 +810,25 @@ void MatroskaReader::finish(Lane& lane) {
     indexTrack(t);
 }
 
-}
+struct MatroskaReader : Reader {
+    std::shared_ptr<const MatroskaIndex> index;
+    Source source;
 
-std::unique_ptr<Reader> openMatroska(const std::string& path, std::string* error) {
+    const char* format() const override { return index->format(); }
+    const std::vector<Track>& tracks() const override { return index->list; }
+    const Tags& tags() const override { return index->found; }
+    const std::vector<uint8_t>& attachedPicture() const override { return index->cover; }
+    double statedSeconds() const override { return index->statedSeconds(); }
+    bool read(const Track& track, uint32_t sample, uint8_t* out) override { return index->readFrom(source, track, sample, out); }
+    bool readAlpha(const Track& track, uint32_t sample, std::vector<uint8_t>& out) override { return index->alphaFrom(source, track, sample, out); }
+};
+
+std::shared_ptr<MatroskaIndex> indexMatroska(const std::string& path, std::string* error) {
     auto fail = [&](const char* text) {
         if (error) *error = text;
         return nullptr;
     };
-    auto reader = std::make_unique<MatroskaReader>();
+    auto reader = std::make_shared<MatroskaIndex>();
     Source& source = reader->source;
     if (!source.open(path)) return fail("cannot open file");
     const uint64_t total = source.size();
@@ -916,7 +927,19 @@ std::unique_ptr<Reader> openMatroska(const std::string& path, std::string* error
         lane.spans = {};
     }
     if (reader->list.empty()) return fail("no tracks");
+    source.close();
     return reader;
+}
+
+}
+
+std::unique_ptr<Reader> openMatroska(const std::string& path, std::string* error) {
+    auto reader = std::make_unique<MatroskaReader>();
+    reader->index = std::static_pointer_cast<const MatroskaIndex>(sharedIndex(path, [&] { return indexMatroska(path, error); }));
+    if (!reader->index) return nullptr;
+    if (reader->source.open(path)) return reader;
+    if (error) *error = "cannot open file";
+    return nullptr;
 }
 
 }

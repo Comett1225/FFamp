@@ -1,5 +1,6 @@
 #include "bytes.h"
 #include "nal.h"
+#include "read_common.h"
 #include "readers.h"
 #include <algorithm>
 #include <array>
@@ -664,13 +665,21 @@ struct Section {
     }
 };
 
+struct TsIndex {
+    Geometry shape;
+    std::vector<Track> list;
+    std::vector<std::vector<Where>> places;
+    std::vector<Flavor> flavors;
+};
+
 class TsReader : public Reader {
 public:
     ~TsReader() override { if (file) fclose(file); }
     const char* format() const override { return "mpegts"; }
-    const std::vector<Track>& tracks() const override { return list; }
+    const std::vector<Track>& tracks() const override { return shared->list; }
 
     bool read(const Track& track, uint32_t index, uint8_t* out) override {
+        const auto& [shape, list, places, flavors] = *shared;
         size_t slot = 0;
         while (slot < list.size() && list[slot].id != track.id) ++slot;
         if (slot == list.size() || index >= list[slot].samples.size() || index >= places[slot].size()) return false;
@@ -717,6 +726,7 @@ public:
         size_t got = fread(head, 1, sizeof head, file);
         static const Geometry shapes[3] = {{188, 0}, {192, 4}, {204, 0}};
         bool known = false;
+        Geometry shape;
         for (const Geometry& candidate : shapes) {
             size_t matches = 0;
             for (size_t at = candidate.lead; at < got && head[at] == 0x47; at += candidate.size) ++matches;
@@ -727,24 +737,26 @@ public:
             }
         }
         if (!known) return fail("not an MPEG transport stream");
-        index();
-        if (list.empty()) return fail("no supported streams in the transport stream");
+        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, [&] {
+            shared = std::make_shared<TsIndex>();
+            shared->shape = shape;
+            index();
+            return shared;
+        }));
+        if (shared->list.empty()) return fail("no supported streams in the transport stream");
         reading.file = file;
-        reading.shape = shape;
+        reading.shape = shared->shape;
         return true;
     }
 
 private:
     FILE* file = nullptr;
-    Geometry shape;
-    std::vector<Track> list;
-    std::vector<std::vector<Where>> places;
-    std::vector<Flavor> flavors;
+    std::shared_ptr<TsIndex> shared = std::make_shared<TsIndex>();
     std::vector<uint8_t> scratch;
     Walker reading;
 
     bool collect(uint64_t offset, uint8_t skip, uint16_t pid, uint8_t* out, size_t raw) {
-        reading.start(offset, shape.size * std::clamp<size_t>(raw / 32, 8, 256));
+        reading.start(offset, reading.shape.size * std::clamp<size_t>(raw / 32, 8, 256));
         Pes pes;
         pes.state = Pes::State::Payload;
         int counter = -1;
@@ -781,8 +793,8 @@ private:
     void index() {
         Walker walk;
         walk.file = file;
-        walk.shape = shape;
-        walk.start(0, shape.size * 4096);
+        walk.shape = shared->shape;
+        walk.start(0, walk.shape.size * 4096);
         std::vector<uint16_t> tables;
         std::vector<Section> sections;
         Section programs;
@@ -951,9 +963,9 @@ private:
             if (samples[i].sync) track.syncs.push_back(i);
         }
         std::stable_sort(track.order.begin(), track.order.end(), [&](uint32_t a, uint32_t b) { return samples[a].pts < samples[b].pts; });
-        list.push_back(std::move(track));
-        places.push_back(std::move(s.where));
-        flavors.push_back(s.flavor);
+        shared->list.push_back(std::move(track));
+        shared->places.push_back(std::move(s.where));
+        shared->flavors.push_back(s.flavor);
     }
 };
 

@@ -4,6 +4,8 @@
 #include "../src/frames.h"
 #include "../src/nal.h"
 #include "../src/own_video.h"
+#include "../src/portable.h"
+#include "../src/read_common.h"
 #include "../src/resample.h"
 #include "../src/tools_common.h"
 #include "absent/android.h"
@@ -14,9 +16,11 @@
 #ifdef __APPLE__
 #include <CoreVideo/CoreVideo.h>
 #endif
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <thread>
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -2015,6 +2019,26 @@ bool openKeys() {
     return t && t->syncs == std::vector<uint32_t>{0, 4, 7};
 }
 
+bool sharedIndexes() {
+    const std::string path = scratch("shared.bin");
+    int built = 0;
+    const auto index = [&](int cost) {
+        return sharedIndex(path, [&]() -> std::shared_ptr<void> {
+            std::this_thread::sleep_for(std::chrono::milliseconds(cost));
+            return std::make_shared<int>(++built);
+        });
+    };
+    const auto rewrite = [&](size_t bytes) {
+        removeFile(path);
+        return save(path, std::vector<uint8_t>(bytes));
+    };
+    if (!rewrite(10)) return false;
+    const auto quick = index(0), slow = index(40), again = index(40);
+    if (built != 2 || quick == slow || slow != again) return false;
+    if (!rewrite(11)) return false;
+    return index(40) != slow && built == 3;
+}
+
 bool mp4EditGaps() {
     const auto video = [](Bytes& m, const std::vector<uint32_t>& edits, bool firstKeyOnly) {
         testTrak(m, 1, "vide", 30, edits, [&](Bytes& t) {
@@ -2635,7 +2659,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"flac-rate", flacRate}, {"lace-bounds", laceBounds}, {"vorbis-modes", vorbisModes}, {"sps-limits", spsLimits}, {"tag-flags", tagFlags},
     {"pcm-checked", pcmChecked}, {"after-finish", afterFinish}, {"pcm-trim", pcmTrim}, {"long-file", longFile}, {"stream-flags", streamFlags},
     {"late-trim", lateTrim}, {"empty-sample", emptySample}, {"wide-clock", wideClock}, {"avi-repeated-index", aviRepeatedIndex}, {"track-seconds", trackSeconds},
-    {"first-sync", firstSync}, {"key-near", keyNear}, {"open-keys", openKeys}, 
+    {"first-sync", firstSync}, {"key-near", keyNear}, {"open-keys", openKeys}, {"shared-indexes", sharedIndexes},
 #ifdef __APPLE__
     {"scaler-labels", scalerLabels},
 #endif

@@ -8,7 +8,7 @@ listed too. When a file is rewritten from the specifications, it leaves this lis
 
 ## Based on FFmpeg (LGPL-2.1-or-later)
 
-`src/read_common.cpp`, `src/tools_encode.cpp` and `src/tools_copy.cpp` are only partly based on FFmpeg (the functions named in
+`src/read_common.cpp`, `src/ts_read.cpp`, `src/tools_encode.cpp` and `src/tools_copy.cpp` are only partly based on FFmpeg (the functions named in
 `docs/NOTICE.md`); the whole file is LGPL until that part is rewritten. `src/mdct.cpp` also contains a Bessel function under the
 Boost Software License 1.0 and `src/hap_decode.cpp` DXT block formulas under the MIT licence; both texts are in `docs/NOTICE.md`.
 
@@ -73,6 +73,7 @@ Boost Software License 1.0 and `src/hap_decode.cpp` DXT block formulas under the
 - `src/avi_read.cpp`
 - `src/cinepak_decode.cpp`
 - `src/flash_audio.cpp`
+- `src/ts_read.cpp`
 - `src/mp4_write.cpp`
 - `src/mkv_write.cpp`
 - `src/writers.h`

@@ -19,3 +19,27 @@ GAP_TABLE
   the next tag whose size matches the size field behind it.
 - Several sequence headers: the samples of the one most pictures use are kept, the others are left out.
 - Opening reads each tag's first bytes, not the file.
+
+## MPEG program streams, and what transport streams learned (`src/ts_read.cpp`, format names `mpeg` and `mpegts`)
+
+- Program streams (`.mpg`, `.mpeg`, `.vob`, `.m2p`): MPEG-1 and MPEG-2 packets, program stream map, private stream 1. Video: MPEG-1,
+  MPEG-2, H.264, HEVC. Sound: MPEG audio, AC-3, E-AC-3, DTS, DVD LPCM (16, 20 and 24 bits, 1 to 8 channels), TrueHD, AAC when the
+  map names it. DVD subtitles, navigation packets and DVD-Audio LPCM and MLP are left out. Encrypted DVD files are not opened up:
+  the scrambled packets are skipped.
+- The track id is the stream id (`0xE0`, `0xC0`), or `0xBD00` plus the substream number for private stream 1.
+- `Sample::offset` is the position in the stream's own bytes, not in the file: a packet is spread over many 2 KB packs. The reader
+  keeps the list of packs and searches it for each read.
+- Transport streams now also give MPEG-1/2 video, DTS (the core of DTS-HD), Blu-ray LPCM (16 and 24 bits, 1 to 8 channels, put into
+  the usual channel order) and TrueHD. TrueHD and the AC-3 core that shares its PID are two tracks: `0x720000` and `0x760000` plus the PID.
+- MPEG-1/2 samples hold the bytes as they are, with sequence and group headers in front of the picture they precede; a pair of
+  field pictures is one sample. configType 0, codec `mp2v` when there is a sequence extension, else `mp1v`.
+- DVDs stamp few pictures. The others get their time from the picture order, the frame rate and `repeat_first_field`, so film with
+  3:2 pulldown keeps its uneven steps. H.264 without stamps is ordered by its picture order count (type 0).
+- DVD LPCM: a time stamp belongs to an audio frame somewhere in its packet, so a stamp is followed only when it is more than 50 ms
+  away from the running sample count.
+- A program clock that jumps (title changes, joined files) goes on from the latest time before.
+- Opening walks through the whole file, because these files carry no index: pictures can only be found by looking for them. The file
+  is read once, in order, and nothing of it is kept. 1 GB took 0.7 s with the file already in memory; from a disk it takes the time
+  to read the file.
+- FFamp has no pixel aspect ratio, so a 720x576 DVD shows with square pixels.
+- Not read: Opus in transport streams.

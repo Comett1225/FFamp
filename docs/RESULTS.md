@@ -273,7 +273,7 @@ Not possible on a Mac without writing or bundling a codec:
 - **MPEG-4 Advanced Simple Profile** (most DivX and Xvid files): VideoToolbox and AVFoundation refuse B-frames, quarter-pixel motion
   and custom matrices. The file opens, probes, and its sound decodes; the video decoder fails with its own message.
 
-Not built: MPEG-2 in transport streams and MPEG program streams (.mpg, .vob); neither is on the app's list.
+MPEG-2 in transport streams and MPEG program streams (.mpg, .vob) came later: `docs/FORMATS.md`.
 
 
 # DivX and Xvid round: MPEG-4 Advanced Simple Profile through Xvid's decoder

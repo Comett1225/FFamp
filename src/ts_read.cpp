@@ -19,7 +19,7 @@ const uint64_t kLargestUnit = 64u << 20;
 const uint64_t kNowhere = ~uint64_t(0);
 const size_t kPacket = 188;
 
-enum class Flavor { Avc, Hevc, Adts, MpegAudio, Dolby, Guess };
+enum class Flavor { Avc, Hevc, Mpeg, Adts, MpegAudio, Dolby, Dts, TrueHd, BluPcm, DvdPcm, Guess };
 
 struct Place {
     uint64_t file = kNowhere;
@@ -64,6 +64,21 @@ struct Pes {
     bool timed = false;
     int64_t pts = 0;
     int64_t dts = 0;
+    int extension = -1;
+
+    int extended() const {
+        if (!(head[7] & 1)) return -1;
+        size_t at = 9 + ((head[7] >> 6) & 2 ? (head[7] >> 6 & 1 ? 10 : 5) : 0) + (head[7] & 0x20 ? 6 : 0) + (head[7] & 0x10 ? 3 : 0) + (head[7] & 8 ? 1 : 0) + (head[7] & 4 ? 1 : 0) + (head[7] & 2 ? 2 : 0);
+        const size_t end = 9 + size_t(head[8]);
+        if (at >= end) return -1;
+        const int flags = head[at++];
+        if (flags & 0x80) at += 16;
+        if (flags & 0x40) at += at < end ? 1 + size_t(head[at]) : 1;
+        if (flags & 0x20) at += 2;
+        if (flags & 0x10) at += 2;
+        if (!(flags & 1) || at + 1 >= end || !(head[at] & 0x7F) || (head[at + 1] & 0x80)) return -1;
+        return head[at + 1];
+    }
 
     std::pair<const uint8_t*, size_t> feed(const uint8_t* p, size_t n, bool starts) {
         fresh = false;
@@ -97,6 +112,7 @@ struct Pes {
                     dts = flags == 3 && head[8] >= 10 ? stampAt(head + 14) : pts;
                     timed = true;
                 }
+                extension = extended();
                 state = State::Payload;
                 fresh = true;
                 return {p, n};
@@ -262,6 +278,96 @@ bool dolbyHeader(const uint8_t* h, AudioFrame& f) {
     return true;
 }
 
+bool dtsHeader(const uint8_t* h, AudioFrame& f) {
+    static const int rates[16] = {0, 8000, 16000, 32000, 0, 0, 11025, 22050, 44100, 0, 0, 12000, 24000, 48000, 96000, 192000};
+    static const int counts[16] = {1, 2, 2, 2, 2, 3, 3, 4, 4, 5, 6, 6, 6, 7, 8, 8};
+    f.codec = fourcc("dts ");
+    f.strip = 0;
+    BitReader r{h, 12};
+    const uint32_t sync = r.bits(32);
+    if (sync == 0x64582025) {
+        r.skip(10);
+        const bool large = r.bit();
+        r.skip(large ? 12 : 8);
+        f.bytes = r.bits(large ? 20 : 16) + 1;
+        f.joins = true;
+        f.rate = 48000;
+        return true;
+    }
+    if (sync != 0x7FFE8001) return false;
+    r.skip(7);
+    f.samples = (r.bits(7) + 1) * 32;
+    f.bytes = r.bits(14) + 1;
+    const uint32_t mode = r.bits(6);
+    f.rate = rates[r.bits(4)];
+    r.skip(16);
+    f.channels = (mode < 16 ? counts[mode] : 2) + (r.bits(2) ? 1 : 0);
+    return f.bytes >= 96 && f.samples >= 192 && f.rate > 0;
+}
+
+bool trueHdHeader(const uint8_t* h, AudioFrame& f) {
+    const bool major = h[4] == 0xF8 && h[5] == 0x72 && h[6] == 0x6F && (h[7] == 0xBA || h[7] == 0xBB);
+    f.bytes = uint32_t((h[0] & 15) << 8 | h[1]) * 2;
+    f.strip = 0;
+    f.codec = fourcc("mlpa");
+    f.channels = 2;
+    if (major) {
+        const int code = h[7] == 0xBA ? h[8] >> 4 : h[9] >> 4;
+        if ((code & 7) > 2) return false;
+        f.rate = (code & 8 ? 44100 : 48000) << (code & 7);
+        f.samples = 40u << (code & 7);
+    } else {
+        f.joins = true;
+    }
+    return f.bytes >= 10;
+}
+
+struct MpegPicture {
+    int type = 0;
+    int temporal = -1;
+    int structure = 3;
+    int span = 2;
+    bool stamped = false;
+};
+
+struct MpegShape {
+    bool valid = false;
+    bool second = false;
+    bool progressive = true;
+    int width = 0;
+    int height = 0;
+    int64_t up = 1;
+    int64_t down = 25;
+    Color color;
+
+    void sequence(const uint8_t* p, size_t n) {
+        static const int rates[9][2] = {{25, 1}, {24000, 1001}, {24, 1}, {25, 1}, {30000, 1001}, {30, 1}, {50, 1}, {60000, 1001}, {60, 1}};
+        if (n < 8) return;
+        width = p[1] << 4 | p[2] >> 4;
+        height = (p[2] & 15) << 8 | p[3];
+        const int code = p[4] & 15;
+        down = rates[code > 8 ? 0 : code][0];
+        up = rates[code > 8 ? 0 : code][1];
+        valid = width > 0 && height > 0;
+    }
+    void extension(const uint8_t* p, size_t n) {
+        const int kind = p[1] >> 4;
+        if (kind == 1 && n >= 7) {
+            second = true;
+            progressive = p[2] & 8;
+            width |= ((p[2] & 1) << 1 | p[3] >> 7) << 12;
+            height |= (p[3] >> 5 & 3) << 12;
+            up *= (p[6] & 31) + 1;
+            down *= (p[6] >> 5 & 3) + 1;
+        } else if (kind == 2 && n >= 5 && (p[1] & 1)) {
+            color.known = true;
+            color.primaries = p[2];
+            color.transfer = p[3];
+            color.matrix = p[4];
+        }
+    }
+};
+
 struct Chunk {
     uint64_t at = 0;
     uint32_t size = 0;
@@ -290,9 +396,12 @@ struct Unit {
     bool bottom = false;
     uint32_t frameNumber = 0;
     int fields = 0;
+    int count = -1;
 };
 
 struct Stream {
+    int only = -1;
+    bool joined = false;
     uint16_t pid = 0;
     uint16_t program = 0;
     Flavor flavor = Flavor::Avc;
@@ -323,7 +432,7 @@ struct Stream {
     bool started = false;
     bool needKey = false;
 
-    uint8_t header[8];
+    uint8_t header[12];
     size_t have = 0;
     uint64_t remaining = 0;
     uint64_t frameStart = 0;
@@ -333,10 +442,19 @@ struct Stream {
     bool anchored = false;
     int64_t anchor = 0;
     uint64_t sinceAnchor = 0;
+    uint64_t unitsJoined = 0;
 
-    bool video() const { return flavor == Flavor::Avc || flavor == Flavor::Hevc; }
+    MpegShape shape;
+    MpegPicture seen;
+    std::vector<MpegPicture> pictures;
+    uint8_t disc[7];
+    uint64_t pcmFrom = 0;
+    Place pcmPlace;
+
+    bool video() const { return flavor == Flavor::Avc || flavor == Flavor::Hevc || flavor == Flavor::Mpeg; }
 
     Place locate(uint64_t position) const {
+        if (joined) return {position, 0};
         for (const Chunk& c : recent) {
             if (c.size && position >= c.at && position < c.at + c.size) return {c.file, uint8_t(c.skip + (position - c.at))};
         }
@@ -361,6 +479,7 @@ struct Stream {
         zeros = 0;
         current = Unit();
         lead = Unit();
+        pcmPlace = Place();
         needKey = true;
         have = 0;
         remaining = 0;
@@ -385,6 +504,20 @@ struct Stream {
         if (!u.open || !u.picture || !u.size || end <= u.start) return;
         uint64_t raw = end - u.start;
         if (raw > kLargestUnit || u.size > kLargestUnit || u.place.file == kNowhere) return;
+        const MpegPicture shown = seen;
+        if (flavor == Flavor::Mpeg) {
+            u.size = raw;
+            if (!started) {
+                if (!u.key || !shape.valid) return;
+                started = true;
+                needKey = false;
+                track.codec = shape.second ? fourcc("mp2v") : fourcc("mp1v");
+                track.width = shape.width;
+                track.height = shape.height;
+                track.interlaced = shape.second && !shape.progressive;
+                track.color = shape.color;
+            }
+        }
         if (!started) {
             if (!u.key && !u.intra) return;
             std::vector<uint8_t> config = flavor == Flavor::Avc ? buildAvcConfig(sps, pps) : buildHevcConfig(vps, sps, pps);
@@ -412,6 +545,8 @@ struct Stream {
         if (u.stamped) {
             s.pts = u.pts;
             s.dts = u.dts;
+        } else if (flavor == Flavor::Mpeg) {
+            s.pts = s.dts = 0;
         } else if (!track.samples.empty()) {
             size_t n = track.samples.size();
             int64_t step = n > 1 ? track.samples[n - 1].dts - track.samples[n - 2].dts : 3000;
@@ -421,6 +556,9 @@ struct Stream {
             return;
         }
         track.samples.push_back(s);
+        pictures.push_back(shown);
+        pictures.back().stamped = u.stamped;
+        if (flavor == Flavor::Avc) pictures.back().temporal = u.count;
         where.push_back({uint32_t(raw), u.place.skip});
     }
 
@@ -429,13 +567,50 @@ struct Stream {
         if (std::find(list.begin(), list.end(), head) == list.end()) list.push_back(head);
     }
 
+    void finishCode() {
+        const int code = head[0];
+        if (code == 0xB3 || code == 0xB8 || code == 0) {
+            const int temporal = head.size() > 2 ? head[1] << 2 | head[2] >> 6 : -1;
+            const bool second = code == 0 && current.picture && current.fields == 1 && seen.structure != 3 && temporal == seen.temporal && !lead.open;
+            if (second) {
+                current.fields = 2;
+                return;
+            }
+            if (current.picture) {
+                emit(current, lead.open ? lead.start : nalStart);
+                if (lead.open) current = lead;
+                lead = Unit();
+            }
+            if (!current.open) begin(current);
+            if (code == 0xB3) shape.sequence(head.data(), head.size());
+            if (code != 0) return;
+            current.picture = true;
+            current.fields = 1;
+            current.size = 1;
+            seen = MpegPicture();
+            seen.temporal = temporal;
+            seen.type = head.size() > 2 ? head[2] >> 3 & 7 : 0;
+            current.key = seen.type == 1;
+        } else if (code == 0xB5 && head.size() > 4) {
+            if (head[1] >> 4 != 8) {
+                if (!current.picture) shape.extension(head.data(), head.size());
+            } else if (current.picture && current.fields == 1) {
+                seen.structure = head[3] & 3;
+                const bool top = head[4] & 0x80, again = head[4] & 2;
+                if (seen.structure == 3 && again) seen.span = shape.progressive ? (top ? 6 : 4) : 3;
+            }
+        }
+    }
+
     void finishNal(uint64_t end) {
         if (end <= nalBody || head.empty()) return;
+        if (flavor == Flavor::Mpeg) return finishCode();
         uint64_t size = end - nalBody;
         if (head.size() > size) head.resize(size_t(size));
         bool picture, starter, key, first, dropped, intra = false;
         bool field = false, bottom = false;
         uint32_t frameNumber = 0;
+        int count = -1;
         if (flavor == Flavor::Avc) {
             int type = head[0] & 31;
             picture = type >= 1 && type <= 5;
@@ -462,6 +637,11 @@ struct Stream {
                     bottom = r.bit();
                 }
                 if (!r.ok) field = intra = false;
+                if (first && info.orderType == 0) {
+                    if (type == 5) r.ue();
+                    count = int(r.bits(info.orderBits));
+                    if (!r.ok) count = -1;
+                }
             }
         } else {
             if (size < 2) return;
@@ -500,6 +680,7 @@ struct Stream {
                 current.bottom = bottom;
                 current.frameNumber = frameNumber;
                 current.fields = 1;
+                current.count = count;
             }
             current.size += added;
             current.picture = true;
@@ -531,7 +712,7 @@ struct Stream {
                 if (head.empty()) {
                     int type = flavor == Flavor::Avc ? b & 31 : (b >> 1) & 63;
                     bool whole = flavor == Flavor::Avc ? type >= 6 && type <= 8 : type >= 32 && type <= 34;
-                    limit = whole ? 65536 : 32;
+                    limit = flavor == Flavor::Mpeg ? 12 : whole ? 65536 : 32;
                 }
                 if (head.size() < limit) {
                     head.push_back(b);
@@ -558,6 +739,16 @@ struct Stream {
             }
         }
         if (frame.joins && !track.samples.empty() && frameEnd == frameStart && where.back().raw < (1u << 20)) {
+            if (flavor == Flavor::TrueHd) {
+                const uint32_t unit = track.sampleRate > 96000 ? 160 : track.sampleRate > 48000 ? 80 : 40;
+                Stamp stamp;
+                if (stampFor(frameStart, stamp)) {
+                    anchor = stamp.pts;
+                    sinceAnchor = 0;
+                }
+                sinceAnchor += unit;
+                track.samples.back().duration = uint32_t(++unitsJoined * unit * 90000 / uint64_t(track.sampleRate));
+            }
             track.samples.back().size += frame.bytes;
             where.back().raw += frame.bytes;
             frameEnd = frameStart + frame.bytes;
@@ -567,6 +758,12 @@ struct Stream {
         int64_t pts;
         if (stampFor(frameStart, stamp)) {
             pts = stamp.pts;
+            if (flavor == Flavor::DvdPcm) {
+                const uint64_t rate = uint64_t(frame.rate);
+                pts += int64_t((frameStart - stamp.at) * frame.samples / frame.bytes * 90000 / rate);
+                const int64_t running = anchor + int64_t(sinceAnchor * 90000 / rate);
+                if (anchored && std::abs(running - pts) < 4500) pts = running;
+            }
             anchored = true;
             anchor = pts;
             sinceAnchor = 0;
@@ -576,9 +773,10 @@ struct Stream {
             return;
         }
         sinceAnchor += frame.samples;
+        unitsJoined = 1;
         Sample s;
         s.offset = framePlace.file;
-        s.size = frame.bytes - frame.strip;
+        s.size = flavor == Flavor::DvdPcm ? frame.samples * uint32_t(frame.channels * track.bits / 8) : frame.bytes - frame.strip;
         s.pts = s.dts = pts;
         s.duration = uint32_t(uint64_t(frame.samples) * 90000 / uint64_t(frame.rate));
         s.sync = true;
@@ -588,7 +786,7 @@ struct Stream {
     }
 
     void audio(const uint8_t* p, size_t n) {
-        size_t need = flavor == Flavor::Adts ? 7 : flavor == Flavor::MpegAudio ? 4 : 8;
+        size_t need = flavor == Flavor::Adts ? 7 : flavor == Flavor::MpegAudio ? 4 : flavor == Flavor::Dts ? 12 : flavor == Flavor::TrueHd ? 10 : flavor == Flavor::DvdPcm ? 1 : 8;
         size_t i = 0;
         while (i < n) {
             if (remaining) {
@@ -602,7 +800,10 @@ struct Stream {
             header[have++] = p[i++];
             if (have < need) continue;
             AudioFrame parsed;
-            bool good = flavor == Flavor::Adts ? adtsHeader(header, parsed) : flavor == Flavor::MpegAudio ? mpegAudioHeader(header, parsed) : dolbyHeader(header, parsed);
+            bool good = flavor == Flavor::Adts ? adtsHeader(header, parsed) : flavor == Flavor::MpegAudio ? mpegAudioHeader(header, parsed) : flavor == Flavor::Dts ? dtsHeader(header, parsed) :
+                flavor == Flavor::TrueHd ? trueHdHeader(header, parsed) : flavor == Flavor::DvdPcm ? dvdPcm(parsed) : dolbyHeader(header, parsed);
+            if (good && parsed.joins && (track.samples.empty() || frameEnd != frameStart)) good = false;
+            if (good && parsed.joins && parsed.rate <= 0) parsed.rate = track.sampleRate;
             if (good && parsed.bytes >= need && parsed.rate > 0) {
                 frame = parsed;
                 framePlace = locate(frameStart);
@@ -618,10 +819,82 @@ struct Stream {
         }
     }
 
+    bool dvdPcm(AudioFrame& f) {
+        static const int rates[4] = {48000, 96000, 44100, 32000};
+        const int bits = 16 + (disc[5] >> 6) * 4;
+        if (bits > 24) return false;
+        f.channels = (disc[5] & 7) + 1;
+        f.rate = rates[disc[5] >> 4 & 3];
+        f.samples = 960;
+        f.bytes = uint32_t(f.samples) * uint32_t(f.channels * bits / 8);
+        f.codec = fourcc("lpcm");
+        if (track.samples.empty()) {
+            track.bits = bits == 16 ? 16 : 24;
+            track.bigEndian = true;
+        } else if (f.channels != track.channels || f.rate != track.sampleRate || (bits == 16) != (track.bits == 16)) {
+            return false;
+        }
+        return true;
+    }
+
+    static int bluChannels(const uint8_t* h) {
+        static const uint8_t counts[16] = {0, 1, 0, 2, 3, 3, 4, 4, 5, 6, 7, 8, 0, 0, 0, 0};
+        return counts[h[2] >> 4];
+    }
+
+    void finishPcm(uint64_t end) {
+        const Place place = pcmPlace;
+        pcmPlace = Place();
+        if (place.file == kNowhere || end <= pcmFrom) return;
+        static const uint64_t masks[16] = {0, 0x4, 0, 0x3, 0x7, 0x103, 0x107, 0x603, 0x607, 0x60F, 0x637, 0x63F, 0, 0, 0, 0};
+        const int count = bluChannels(disc), bits = (disc[3] >> 6) == 1 ? 16 : (disc[3] >> 6) == 3 || (disc[3] >> 6) == 2 ? 24 : 0;
+        const int code = disc[2] & 15, rate = code == 1 ? 48000 : code == 4 ? 96000 : code == 5 ? 192000 : 0;
+        if (!count || !bits || !rate || end - pcmFrom > (1u << 20)) return;
+        const uint32_t frames = uint32_t((end - pcmFrom) / uint64_t(((count + 1) & ~1) * bits / 8));
+        if (!frames || (!track.samples.empty() && (track.channels != count || track.bits != bits || track.sampleRate != rate))) return;
+        if (track.samples.empty()) {
+            track.codec = fourcc("lpcm");
+            track.bigEndian = true;
+            track.bits = bits;
+            track.channels = count;
+            track.sampleRate = rate;
+            track.channelMask = masks[disc[2] >> 4];
+        }
+        Stamp stamp;
+        if (stampFor(pcmFrom, stamp)) {
+            anchored = true;
+            anchor = stamp.pts;
+            sinceAnchor = 0;
+        }
+        if (!anchored) return;
+        Sample s;
+        s.offset = place.file;
+        s.size = frames * uint32_t(count * bits / 8);
+        s.pts = s.dts = anchor + int64_t(sinceAnchor * 90000 / uint64_t(rate));
+        s.duration = uint32_t(uint64_t(frames) * 90000 / uint64_t(rate));
+        s.sync = true;
+        sinceAnchor += frames;
+        track.samples.push_back(s);
+        where.push_back({frames * uint32_t(((count + 1) & ~1) * bits / 8), place.skip});
+    }
+
     void feed(const uint8_t* p, size_t n, uint64_t file, uint8_t skip, bool fresh) {
+        if (flavor == Flavor::BluPcm) {
+            if (fresh) {
+                finishPcm(position);
+                if (n > 4) {
+                    memcpy(disc, p, 4);
+                    pcmFrom = position + 4;
+                    pcmPlace = {file, uint8_t(skip + 4)};
+                }
+            }
+            position += n;
+            return;
+        }
         if (flavor == Flavor::Guess) {
             if (!fresh || n < 2) return;
-            if (p[0] == 0x0B && p[1] == 0x77) flavor = Flavor::Dolby;
+            if (n >= 4 && be32(p) == 0x7FFE8001) flavor = Flavor::Dts;
+            else if (p[0] == 0x0B && p[1] == 0x77) flavor = Flavor::Dolby;
             else if (p[0] == 0xFF && (p[1] & 0xF6) == 0xF0) flavor = Flavor::Adts;
             else if (p[0] == 0xFF && (p[1] & 0xE0) == 0xE0) flavor = Flavor::MpegAudio;
             else return;
@@ -634,6 +907,14 @@ struct Stream {
     }
 
     void finish() {
+        if (flavor == Flavor::BluPcm) finishPcm(position);
+        if (flavor == Flavor::DvdPcm && remaining) {
+            const uint32_t block = frame.bytes / frame.samples * 4;
+            const uint32_t blocks = uint32_t((frame.bytes - remaining) / block);
+            frame.bytes = blocks * block;
+            frame.samples = blocks * 4;
+            if (blocks) finishFrame();
+        }
         if (!video()) return;
         uint64_t end = position - uint64_t(zeros);
         if (inside) finishNal(end);
@@ -686,8 +967,15 @@ public:
         const Sample& s = list[slot].samples[index];
         const Where& w = places[slot][index];
         scratch.resize(w.raw);
-        if (!collect(s.offset, w.skip, uint16_t(track.id), scratch.data(), w.raw)) return false;
+        only = track.id >> 16 ? int(track.id >> 16) : -1;
+        if (!gather(track.id, s.offset, w)) return false;
         Flavor flavor = flavors[slot];
+        if (flavor == Flavor::Mpeg) {
+            if (w.raw != s.size) return false;
+            memcpy(out, scratch.data(), s.size);
+            return true;
+        }
+        if (flavor == Flavor::BluPcm || flavor == Flavor::DvdPcm) return unpack(list[slot], flavor == Flavor::BluPcm, s.size, out);
         if (flavor != Flavor::Avc && flavor != Flavor::Hevc) {
             size_t strip = 0;
             if (flavor == Flavor::Adts) strip = w.raw >= 2 && (scratch[1] & 1) ? 7 : 9;
@@ -749,11 +1037,48 @@ public:
         return true;
     }
 
-private:
+protected:
     FILE* file = nullptr;
     std::shared_ptr<TsIndex> shared = std::make_shared<TsIndex>();
+    int only = -1;
     std::vector<uint8_t> scratch;
     Walker reading;
+
+    static bool apart(int only, int extension) { return only >= 0 && (only == 0x76) != (extension == 0x76); }
+
+    virtual bool gather(uint32_t id, uint64_t offset, const Where& where) { return collect(offset, where.skip, uint16_t(id), scratch.data(), where.raw); }
+
+    bool unpack(const Track& track, bool blu, uint32_t size, uint8_t* out) const {
+        const int count = track.channels, wide = track.bits / 8;
+        const uint32_t frames = size / uint32_t(count * wide);
+        const uint8_t* from = scratch.data();
+        if (!blu) {
+            if (track.bits == 16) {
+                if (scratch.size() != size) return false;
+                memcpy(out, from, size);
+                return true;
+            }
+            const uint32_t group = count == 1 ? 2 : 4, total = frames * uint32_t(count);
+            const bool full = scratch.size() == size_t(size);
+            const uint32_t step = group * 2 + (full ? group : group / 2);
+            if (total % group || scratch.size() != size_t(total / group) * step) return false;
+            for (uint32_t i = 0; i < total; i += group, from += step) {
+                for (uint32_t k = 0; k < group; ++k, out += 3) {
+                    out[0] = from[2 * k];
+                    out[1] = from[2 * k + 1];
+                    out[2] = full ? from[2 * group + k] : uint8_t(k & 1 ? from[2 * group + k / 2] << 4 : from[2 * group + k / 2] & 0xF0);
+                }
+            }
+            return true;
+        }
+        static const uint8_t six[8] = {0, 1, 2, 5, 3, 4}, seven[8] = {0, 1, 2, 4, 5, 3, 6}, eight[8] = {0, 1, 2, 7, 4, 5, 3, 6}, plain[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+        const uint8_t* order = count == 6 ? six : count == 7 ? seven : count == 8 ? eight : plain;
+        const size_t stride = size_t((count + 1) & ~1) * size_t(wide);
+        if (scratch.size() != stride * frames) return false;
+        for (uint32_t i = 0; i < frames; ++i, from += stride)
+            for (int c = 0; c < count; ++c, out += wide) memcpy(out, from + order[c] * wide, size_t(wide));
+        return true;
+    }
 
     bool collect(uint64_t offset, uint8_t skip, uint16_t pid, uint8_t* out, size_t raw) {
         reading.start(offset, reading.shape.size * std::clamp<size_t>(raw / 32, 8, 256));
@@ -761,7 +1086,7 @@ private:
         pes.state = Pes::State::Payload;
         int counter = -1;
         size_t got = 0;
-        bool first = true;
+        bool first = true, aside = false;
         const uint8_t* packet;
         uint64_t place;
         while (got < raw) {
@@ -782,12 +1107,71 @@ private:
                 first = false;
             } else {
                 data = pes.feed(part.p, part.n, part.starts);
+                if (pes.fresh) aside = apart(only, pes.extension);
+                if (aside) continue;
             }
             size_t take = std::min(data.second, raw - got);
             memcpy(out + got, data.first, take);
             got += take;
         }
         return true;
+    }
+
+    struct ProgramClock {
+        int64_t latest = 0;
+        int64_t offset = 0;
+    };
+
+    struct Clocks {
+        bool clocked = false;
+        bool early = false;
+        int64_t clock = 0;
+        std::map<uint16_t, ProgramClock> programs;
+    };
+
+    void take(Stream& s, const Payload& part, uint64_t place, std::vector<std::unique_ptr<Stream>>& streams, Clocks& clocks) {
+        if (part.scrambled) {
+            s.lose();
+            s.counter = part.counter;
+            return;
+        }
+        if (s.counter >= 0) {
+            if (part.counter == s.counter) return;
+            if (part.counter != ((s.counter + 1) & 15) && !part.jump) s.lose();
+        }
+        s.counter = part.counter;
+        auto data = s.pes.feed(part.p, part.n, part.starts);
+        if (s.pes.fresh && apart(s.only, s.pes.extension)) {
+            s.pes.state = Pes::State::Idle;
+            return;
+        }
+        if (s.pes.fresh && s.pes.timed) stamp(s, s.pes.pts, s.pes.dts, streams, clocks);
+        if (data.second) s.feed(data.first, data.second, place, uint8_t(data.first - part.p), s.pes.fresh);
+    }
+
+    void stamp(Stream& s, int64_t shown, int64_t decoded, std::vector<std::unique_ptr<Stream>>& streams, Clocks& clocks) {
+        int64_t near = s.clocked ? s.clock : clocks.clocked ? clocks.clock : decoded;
+        int64_t dts = unwrap(decoded, near);
+        int64_t pts = unwrap(shown, dts);
+        if (!clocks.clocked) clocks.early = dts > kClockMask - 60 * 90000;
+        ProgramClock& program = clocks.programs[s.program];
+        if (s.clocked) {
+            const int64_t own = dts + program.offset - s.placed, all = dts + program.offset - program.latest;
+            if ((own < -90000 && all < -90000) || (own > 900000 && all > 900000)) {
+                int64_t reached = s.placed + 1;
+                for (auto& other : streams)
+                    if (other->clocked && other->program == s.program && !other->track.samples.empty())
+                        reached = std::max(reached, other->placed + std::clamp<int64_t>(other->stride, 1, 90000));
+                program.offset = reached - dts;
+            } else if (own > 0) {
+                s.stride = own;
+            }
+        }
+        s.clocked = clocks.clocked = true;
+        s.clock = clocks.clock = dts;
+        s.placed = program.latest = dts + program.offset;
+        if (s.stamps.size() >= 64) s.stamps.pop_front();
+        s.stamps.push_back({s.position, pts + program.offset, dts + program.offset});
     }
 
     void index() {
@@ -799,14 +1183,7 @@ private:
         std::vector<Section> sections;
         Section programs;
         std::vector<std::unique_ptr<Stream>> streams;
-        bool clocked = false;
-        bool early = false;
-        int64_t clock = 0;
-        struct ProgramClock {
-            int64_t latest = 0;
-            int64_t offset = 0;
-        };
-        std::map<uint16_t, ProgramClock> programClocks;
+        Clocks clocks;
         const uint8_t* packet;
         uint64_t place;
         while (walk.next(packet, place)) {
@@ -835,50 +1212,11 @@ private:
                 if (section.feed(part) && section.data[0] == 2) describe(section.data, streams);
                 continue;
             }
-            Stream* stream = nullptr;
-            for (auto& candidate : streams) if (candidate->pid == part.pid) stream = candidate.get();
-            if (!stream) continue;
-            Stream& s = *stream;
-            if (part.scrambled) {
-                s.lose();
-                s.counter = part.counter;
-                continue;
-            }
-            if (s.counter >= 0) {
-                if (part.counter == s.counter) continue;
-                if (part.counter != ((s.counter + 1) & 15) && !part.jump) s.lose();
-            }
-            s.counter = part.counter;
-            auto data = s.pes.feed(part.p, part.n, part.starts);
-            if (s.pes.fresh && s.pes.timed) {
-                int64_t near = s.clocked ? s.clock : clocked ? clock : s.pes.dts;
-                int64_t dts = unwrap(s.pes.dts, near);
-                int64_t pts = unwrap(s.pes.pts, dts);
-                if (!clocked) early = dts > kClockMask - 60 * 90000;
-                ProgramClock& program = programClocks[s.program];
-                if (s.clocked) {
-                    const int64_t own = dts + program.offset - s.placed, all = dts + program.offset - program.latest;
-                    if ((own < -90000 && all < -90000) || (own > 900000 && all > 900000)) {
-                        int64_t reached = s.placed + 1;
-                        for (auto& other : streams)
-                            if (other->clocked && other->program == s.program && !other->track.samples.empty())
-                                reached = std::max(reached, other->placed + std::clamp<int64_t>(other->stride, 1, 90000));
-                        program.offset = reached - dts;
-                    } else if (own > 0) {
-                        s.stride = own;
-                    }
-                }
-                s.clocked = clocked = true;
-                s.clock = clock = dts;
-                s.placed = program.latest = dts + program.offset;
-                if (s.stamps.size() >= 64) s.stamps.pop_front();
-                s.stamps.push_back({s.position, pts + program.offset, dts + program.offset});
-            }
-            if (data.second) s.feed(data.first, data.second, place, uint8_t(data.first - part.p), s.pes.fresh);
+            for (auto& candidate : streams) if (candidate->pid == part.pid) take(*candidate, part, place, streams, clocks);
         }
         for (auto& stream : streams) {
             stream->finish();
-            settle(*stream, early ? kClockMask + 1 : 0);
+            settle(*stream, clocks.early ? kClockMask + 1 : 0);
         }
     }
 
@@ -886,6 +1224,8 @@ private:
         size_t end = d.size() - 4;
         if (end < 12) return;
         size_t at = 12 + (size_t(d[10] & 0x0F) << 8 | d[11]);
+        bool disc = false;
+        for (size_t k = 12; k + 6 <= std::min(at, end); k += 2 + size_t(d[k + 1])) disc = disc || (d[k] == 5 && memcmp(d.data() + k + 2, "HDMV", 4) == 0);
         while (at + 5 <= end) {
             uint8_t type = d[at];
             uint16_t pid = uint16_t((d[at + 1] & 0x1F) << 8 | d[at + 2]);
@@ -893,7 +1233,7 @@ private:
             at += 5;
             if (extra > end - at) return;
             std::string language;
-            bool dolby = false, hevc = false;
+            bool dolby = false, hevc = false, dts = false;
             for (size_t k = at; k + 2 <= at + extra;) {
                 uint8_t tag = d[k];
                 size_t length = d[k + 1];
@@ -901,10 +1241,12 @@ private:
                 if (length > at + extra - k) break;
                 if (tag == 0x0A && length >= 3) language.assign(d.begin() + long(k), d.begin() + long(k) + 3);
                 if (tag == 0x6A || tag == 0x7A) dolby = true;
+                if (tag == 0x7B) dts = true;
                 if (tag == 0x05 && length >= 4) {
                     std::string name(d.begin() + long(k), d.begin() + long(k) + 4);
                     if (name == "AC-3" || name == "EAC3") dolby = true;
                     if (name == "HEVC") hevc = true;
+                    if (name == "DTS1" || name == "DTS2" || name == "DTS3") dts = true;
                 }
                 k += length;
             }
@@ -915,22 +1257,111 @@ private:
             else if (type == 0x24 || (type == 0x06 && hevc)) flavor = Flavor::Hevc;
             else if (type == 0x0F) flavor = Flavor::Adts;
             else if (type == 0x03 || type == 0x04) flavor = Flavor::MpegAudio;
+            else if (type == 0x01 || type == 0x02) flavor = Flavor::Mpeg;
+            else if (type == 0x80 && disc) flavor = Flavor::BluPcm;
+            else if (type == 0x83 && disc) flavor = Flavor::TrueHd;
+            else if (type == 0x82 || type == 0x85 || type == 0x86 || type == 0x8A || (type == 0x06 && dts)) flavor = Flavor::Dts;
             else if (type == 0x81 || type == 0x87 || type == 0x84 || (type == 0x06 && dolby)) flavor = Flavor::Dolby;
             else if (type == 0x06) flavor = Flavor::Guess;
             else known = false;
             bool present = false;
             for (auto& s : streams) if (s->pid == pid) present = true;
             if (!known || present || streams.size() >= 64) continue;
-            auto stream = std::make_unique<Stream>();
-            stream->pid = pid;
-            stream->program = uint16_t(d[3] << 8 | d[4]);
-            stream->flavor = flavor;
-            stream->track.id = pid;
-            stream->track.kind = stream->video() ? Kind::Video : Kind::Audio;
-            stream->track.timescale = 90000;
             for (char& c : language) c = c >= 'a' && c <= 'z' ? c : c >= 'A' && c <= 'Z' ? char(c + 32) : '?';
-            if (language.find('?') == std::string::npos) stream->track.language = language;
-            streams.push_back(std::move(stream));
+            if (language.find('?') != std::string::npos) language.clear();
+            Stream& made = *add(streams, flavor, pid);
+            made.program = uint16_t(d[3] << 8 | d[4]);
+            made.track.language = language;
+            if (flavor == Flavor::TrueHd) {
+                made.only = 0x72;
+                made.track.id |= 0x720000;
+                Stream& core = *add(streams, Flavor::Dolby, pid);
+                core.program = made.program;
+                core.track.language = language;
+                core.only = 0x76;
+                core.track.id |= 0x760000;
+            }
+        }
+    }
+
+    static Stream* add(std::vector<std::unique_ptr<Stream>>& streams, Flavor flavor, uint16_t pid) {
+        auto stream = std::make_unique<Stream>();
+        stream->pid = pid;
+        stream->flavor = flavor;
+        stream->track.id = pid;
+        stream->track.kind = stream->video() ? Kind::Video : Kind::Audio;
+        stream->track.timescale = 90000;
+        streams.push_back(std::move(stream));
+        return streams.back().get();
+    }
+
+    static std::vector<uint32_t> counted(const Stream& s) {
+        const std::vector<Sample>& samples = s.track.samples;
+        std::vector<int64_t> counts(samples.size(), 0);
+        std::vector<uint32_t> shown(samples.size());
+        const int64_t span = int64_t(1) << s.info.orderBits;
+        int64_t base = 0, before = 0, high = 0;
+        for (size_t i = 0; i < samples.size(); ++i) {
+            shown[i] = uint32_t(i);
+            const int64_t count = s.pictures[i].temporal;
+            if (samples[i].sync) {
+                base = high + 2 * span;
+                before = 0;
+            }
+            if (count < before && before - count >= span / 2) base += span;
+            else if (count > before && count - before > span / 2) base -= span;
+            before = count;
+            counts[i] = base + count;
+            high = std::max(high, counts[i]);
+        }
+        std::stable_sort(shown.begin(), shown.end(), [&](uint32_t a, uint32_t b) { return counts[a] < counts[b]; });
+        return shown;
+    }
+
+    void time(Stream& s, int64_t usual) {
+        std::vector<Sample>& samples = s.track.samples;
+        const std::vector<MpegPicture>& pictures = s.pictures;
+        const size_t n = samples.size();
+        std::vector<uint32_t> shown;
+        shown.reserve(n);
+        size_t held = n;
+        if (s.flavor == Flavor::Avc) shown = counted(s);
+        else for (size_t i = 0; i < n; ++i) {
+            if (pictures[i].type == 3) {
+                shown.push_back(uint32_t(i));
+                continue;
+            }
+            if (held < n) shown.push_back(uint32_t(held));
+            held = i;
+        }
+        if (held < n) shown.push_back(uint32_t(held));
+        const int64_t field = s.flavor == Flavor::Avc ? usual * 6 : 90000 * 6 * s.shape.up / std::max<int64_t>(s.shape.down, 1);
+        size_t first = 0;
+        while (first < n && !pictures[shown[first]].stamped) ++first;
+        int64_t fine = first < n ? samples[shown[first]].pts * 12 : 0;
+        for (size_t i = std::min(first, n); i-- > 0;) {
+            fine -= field * pictures[shown[i]].span;
+            samples[shown[i]].pts = fine / 12;
+        }
+        fine = first < n ? samples[shown[first]].pts * 12 : 0;
+        for (size_t i = first; i < n; ++i) {
+            Sample& sample = samples[shown[i]];
+            if (pictures[shown[i]].stamped) fine = sample.pts * 12;
+            else sample.pts = (fine + 6) / 12;
+            fine += field * pictures[shown[i]].span;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            Sample& sample = samples[shown[i]];
+            const int64_t gap = i + 1 < n ? samples[shown[i + 1]].pts - sample.pts : 0;
+            sample.duration = uint32_t(gap > 0 && gap < 900000 ? gap : field * pictures[shown[i]].span / 12);
+        }
+        for (size_t i = 0; i < n; ++i) {
+            if (!pictures[i].stamped) samples[i].dts = i ? samples[i - 1].dts + field * pictures[i - 1].span / 12 : samples[i].pts;
+        }
+        int64_t ceiling = INT64_MAX;
+        for (size_t i = n; i-- > 0;) {
+            ceiling = std::min({ceiling, samples[i].dts, samples[i].pts});
+            samples[i].dts = ceiling;
         }
     }
 
@@ -938,12 +1369,18 @@ private:
         Track& track = s.track;
         std::vector<Sample>& samples = track.samples;
         if (samples.empty() || samples.size() > 0xFFFFFFF0u) return;
-        if (s.video()) {
+        if (s.flavor == Flavor::Mpeg) {
+            time(s, 0);
+        } else if (s.video()) {
             int64_t usual = 3000;
             if (s.info.ticks && s.info.timeScale) {
                 int64_t exact = int64_t(uint64_t(s.info.ticks) * 90000 * (s.flavor == Flavor::Avc ? 2 : 1) / s.info.timeScale);
                 if (exact > 0 && exact < 900000) usual = exact;
             }
+            const size_t bare = size_t(std::count_if(s.pictures.begin(), s.pictures.end(), [](const MpegPicture& p) { return !p.stamped; }));
+            const bool ordered = std::none_of(s.pictures.begin(), s.pictures.end(), [](const MpegPicture& p) { return p.temporal < 0; });
+            if (bare && s.flavor == Flavor::Avc && ordered) time(s, usual);
+            else
             for (size_t i = 0; i < samples.size(); ++i) {
                 int64_t step = i + 1 < samples.size() ? samples[i + 1].dts - samples[i].dts : 0;
                 if (step <= 0 || step > 900000) step = usual;
@@ -969,6 +1406,222 @@ private:
     }
 };
 
+class PsReader : public TsReader {
+public:
+    const char* format() const override { return "mpeg"; }
+
+    bool open(const std::string& path, std::string* error) {
+        auto fail = [&](const char* text) {
+            if (error) *error = text;
+            return false;
+        };
+        if (!source.open(path)) return fail("cannot open file");
+        walk();
+        if (list.empty()) return fail("no supported streams in the program stream");
+        return true;
+    }
+
+private:
+    struct Run {
+        uint64_t at = 0;
+        uint64_t file = 0;
+        uint32_t size = 0;
+    };
+
+    Source source;
+    std::map<uint32_t, std::vector<Run>> runs;
+    std::map<uint32_t, uint8_t> kinds;
+
+    bool gather(uint32_t id, uint64_t offset, const Where& where) override {
+        const std::vector<Run>& pieces = runs[id];
+        auto piece = std::upper_bound(pieces.begin(), pieces.end(), offset, [](uint64_t at, const Run& run) { return at < run.at; });
+        if (piece == pieces.begin()) return false;
+        --piece;
+        size_t got = 0;
+        for (; got < where.raw && piece != pieces.end(); ++piece) {
+            const uint64_t inside = offset + got - piece->at;
+            if (inside >= piece->size) return false;
+            const size_t take = size_t(std::min<uint64_t>(piece->size - inside, where.raw - got));
+            if (!source.read(piece->file + inside, scratch.data() + got, take)) return false;
+            got += take;
+        }
+        return got == where.raw;
+    }
+
+    void walk() {
+        static const uint8_t start[3] = {0, 0, 1};
+        std::vector<std::unique_ptr<Stream>> streams;
+        Clocks clocks;
+        uint64_t at = 0;
+        const uint64_t size = source.size();
+        while (at + 6 <= size) {
+            const uint8_t* p = source.view(at, 6);
+            if (!p) break;
+            if (p[0] || p[1] || p[2] != 1 || p[3] < 0xB9) {
+                at = source.find(at + 1, size, start, 3);
+                continue;
+            }
+            const int code = p[3];
+            if (code == 0xB9) {
+                at += 4;
+                continue;
+            }
+            if (code == 0xBA) {
+                if ((p[4] >> 6) == 1) {
+                    p = source.view(at, 14);
+                    if (!p) break;
+                    at += 14 + (p[13] & 7);
+                } else {
+                    at += (p[4] >> 4) == 2 ? 12 : 4;
+                }
+                continue;
+            }
+            uint64_t length = be16(p + 4);
+            uint64_t end = at + 6 + length;
+            if (!length && code >= 0xE0 && code <= 0xEF) {
+                end = at + 6;
+                for (;;) {
+                    end = source.find(end, size, start, 3);
+                    p = source.view(end, 4);
+                    if (!p || p[3] >= 0xB9) break;
+                    end += 3;
+                }
+                if (!p) end = size;
+            }
+            end = std::min(end, size);
+            if (code == 0xBC) map(at + 6, end);
+            else if (code == 0xBD || code == 0xFD || (code >= 0xC0 && code <= 0xEF)) packet(code, at + 6, end, streams, clocks);
+            at = end;
+        }
+        for (auto& stream : streams) {
+            stream->finish();
+            settle(*stream, clocks.early ? kClockMask + 1 : 0);
+        }
+    }
+
+    void map(uint64_t at, uint64_t end) {
+        const uint8_t* p = source.view(at, size_t(std::min<uint64_t>(end - at, 1024)));
+        if (!p) return;
+        View v{p, size_t(std::min<uint64_t>(end - at, 1024))};
+        v.skip(2);
+        v.skip(v.u16());
+        View table = v.sub(v.u16());
+        while (table.left() >= 4) {
+            const uint8_t type = table.u8(), id = table.u8();
+            table.skip(table.u16());
+            if (table.ok) kinds[id] = type;
+        }
+    }
+
+    static bool pictureFlavor(const uint8_t* p, size_t n, Flavor& flavor) {
+        for (size_t i = 0; i + 4 <= n; ++i) {
+            if (p[i] || p[i + 1] || p[i + 2] != 1) continue;
+            const int code = p[i + 3];
+            if (code == 0xB3) flavor = Flavor::Mpeg;
+            else if (code == 0x67 || code == 0x27 || code == 0x47 || code == 0x09) flavor = Flavor::Avc;
+            else if (code == 0x40 || code == 0x42 || code == 0x46) flavor = Flavor::Hevc;
+            else continue;
+            return true;
+        }
+        return false;
+    }
+
+    void packet(int code, uint64_t at, uint64_t end, std::vector<std::unique_ptr<Stream>>& streams, Clocks& clocks) {
+        uint8_t h[280] = {};
+        const size_t seen = size_t(std::min<uint64_t>(end - at, sizeof h));
+        const uint8_t* bytes = source.view(at, seen);
+        if (!bytes || seen < 4) return;
+        memcpy(h, bytes, seen);
+        size_t from = 0;
+        bool timed = false;
+        int64_t pts = 0, dts = 0;
+        if ((h[0] & 0xC0) == 0x80) {
+            if ((h[0] & 0x30) == 0x10 || (h[0] & 0x30) == 0x30) return;
+            const int flags = h[1] >> 6;
+            from = 3 + size_t(h[2]);
+            if ((flags & 2) && h[2] >= 5) {
+                timed = true;
+                pts = stampAt(h + 3);
+                dts = flags == 3 && h[2] >= 10 ? stampAt(h + 8) : pts;
+            }
+        } else {
+            while (from < 16 && h[from] == 0xFF) ++from;
+            if ((h[from] & 0xC0) == 0x40) from += 2;
+            if ((h[from] & 0xE0) == 0x20) {
+                timed = true;
+                pts = dts = stampAt(h + from);
+                from += 5;
+                if ((h[from - 5] & 0x10)) {
+                    dts = stampAt(h + from);
+                    from += 5;
+                }
+            } else if (h[from] == 0x0F) {
+                ++from;
+            } else {
+                return;
+            }
+        }
+        if (from + 4 > seen) return;
+        uint32_t id = uint32_t(code);
+        Flavor flavor = Flavor::MpegAudio;
+        const uint8_t* disc = nullptr;
+        if (code == 0xBD) {
+            const int sub = h[from];
+            if (sub == 0x0B && h[from + 1] == 0x77) {
+                id = 0xBD80;
+                flavor = Flavor::Dolby;
+            } else {
+                id = 0xBD00 | uint32_t(sub);
+                if ((sub >= 0x80 && sub <= 0x87) || (sub >= 0xC0 && sub <= 0xCF)) flavor = Flavor::Dolby;
+                else if ((sub >= 0x88 && sub <= 0x8F) || (sub >= 0x98 && sub <= 0x9F)) flavor = Flavor::Dts;
+                else if (sub >= 0xA0 && sub <= 0xAF) flavor = Flavor::DvdPcm;
+                else if (sub >= 0xB0 && sub <= 0xBF) flavor = Flavor::TrueHd;
+                else return;
+                disc = h + from;
+                from += flavor == Flavor::DvdPcm ? 7 : flavor == Flavor::TrueHd ? 5 : 4;
+                if (from > seen || (flavor == Flavor::DvdPcm && disc[6] != 0x80)) return;
+            }
+        } else if (code == 0xFD) {
+            return;
+        }
+        Stream* stream = nullptr;
+        for (auto& each : streams) if (each->track.id == id) stream = each.get();
+        if (!stream) {
+            if (streams.size() >= 64) return;
+            const auto kind = kinds.find(uint8_t(code));
+            const int type = kind == kinds.end() ? 0 : kind->second;
+            if (code >= 0xE0) {
+                if (type == 0x1B) flavor = Flavor::Avc;
+                else if (type == 0x24) flavor = Flavor::Hevc;
+                else if (!pictureFlavor(h + from, seen - from, flavor)) return;
+            } else if (code >= 0xC0 && type == 0x0F) {
+                flavor = Flavor::Adts;
+            }
+            stream = add(streams, flavor, 0);
+            stream->joined = true;
+            stream->track.id = id;
+        }
+        if (stream->flavor == Flavor::DvdPcm && disc) memcpy(stream->disc, disc, 7);
+        if (timed) stamp(*stream, pts, dts, streams, clocks);
+        at += from;
+        if (at >= end) return;
+        runs[id].push_back({stream->position, at, uint32_t(end - at)});
+        while (at < end) {
+            const size_t count = size_t(std::min<uint64_t>(end - at, 1 << 16));
+            const uint8_t* data = source.view(at, count);
+            if (!data) return;
+            stream->feed(data, count, stream->position, 0, true);
+            at += count;
+        }
+    }
+};
+
+}
+
+std::unique_ptr<Reader> openProgramStream(const std::string& path, std::string* error) {
+    auto reader = std::make_unique<PsReader>();
+    if (!reader->open(path, error)) return nullptr;
+    return reader;
 }
 
 std::unique_ptr<Reader> openTransportStream(const std::string& path, std::string* error) {

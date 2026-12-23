@@ -58,8 +58,10 @@ def starts(path):
     ours = json.loads(subprocess.run([AMEDIA, "probe", "--json", path], capture_output=True, text=True).stdout)
     good = True
     notes = []
+    kinds = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "stream=index,codec_type", "-of", "csv=p=0", path], capture_output=True, text=True).stdout.split()
+    theirs = list(dict.fromkeys(line.split(",")[0] for line in kinds if line.split(",")[1] in ("video", "audio")))
     for stream in ours["streams"]:
-        first = subprocess.run([FFPROBE, "-v", "error", "-select_streams", str(stream["index"]), "-show_entries", "packet=pts_time,dts_time", "-read_intervals", "%+#1",
+        first = subprocess.run([FFPROBE, "-v", "error", "-select_streams", theirs[stream["index"]] if stream["index"] < len(theirs) else str(stream["index"]), "-show_entries", "packet=pts_time,dts_time", "-read_intervals", "%+#1",
                                 "-of", "csv=p=0", path], capture_output=True, text=True).stdout.split()
         values = [float(x) for x in first[0].split(",") if x not in ("N/A", "")] if first else []
         want = values[0] if values else 0.0

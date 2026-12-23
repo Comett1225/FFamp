@@ -364,8 +364,8 @@ struct MfVideoDecoder : SoftDecoder {
         const bool fresh = !primed;
         if (fresh) bytes = headers;
         if (!lengthSize) bytes.insert(bytes.end(), data, data + size);
-        else if (!annexB(data, size, lengthSize, bytes)) return false;
-        if (bytes.empty()) return false;
+        else if (!annexB(data, size, lengthSize, bytes)) return true;
+        if (bytes.empty()) return true;
         primed = true;
         for (int attempt = 0; attempt < 2; ++attempt) {
             HRESULT result = S_OK;

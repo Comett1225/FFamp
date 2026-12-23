@@ -128,6 +128,8 @@ bool withPixelBuffer(void* pixelBuffer, const std::function<bool(const Picture&)
 namespace {
 
 const uint32_t kNone = 0xFFFFFFFFu;
+const size_t kMostQueued = 32;
+const uint32_t kSameDamage = 16;
 
 bool locked(const Frame& frame, const std::function<bool(Picture&)>& use) {
     return withPixelBuffer(frame.native.get(), [&](const Picture& seen) {
@@ -170,6 +172,7 @@ struct VideoDecoder::Impl {
     std::map<int64_t, std::shared_ptr<Image>> ready;
     std::atomic<uint64_t> shown{0};
     std::atomic<int64_t> floor{0};
+    std::atomic<int64_t> oldest{INT64_MAX};
     std::atomic<bool> keep{true};
     uint32_t ahead = 8;
     uint32_t next = kNone;
@@ -210,6 +213,7 @@ struct VideoDecoder::Impl {
     Frame held;
     uint32_t heldFrom = kNone;
     uint32_t backKeys = 0;
+    uint32_t hopeless = kNone;
 
     ~Impl() {
         if (worker.joinable()) {
@@ -248,7 +252,7 @@ struct VideoDecoder::Impl {
         return ok;
     }
 
-    bool swap() {
+    bool swap(std::unique_ptr<SoftDecoder>* parked = nullptr) {
         if (!spare) return false;
         restart();
         auto replacement = spare(nullptr);
@@ -256,6 +260,7 @@ struct VideoDecoder::Impl {
         failed = false;
         next = kNone;
         if (!replacement) return false;
+        if (parked) *parked = std::move(soft);
         soft = std::move(replacement);
         soft->wanted = [this](int64_t stamp) { return keep && stamp >= floor; };
         backend = soft->name();
@@ -263,6 +268,17 @@ struct VideoDecoder::Impl {
         heldFrom = kNone;
         return true;
     }
+
+    void resume(std::unique_ptr<SoftDecoder> parked, uint32_t index) {
+        restart();
+        soft = std::move(parked);
+        soft->reset();
+        backend = soft->name();
+        next = kNone;
+        hopeless = index;
+    }
+
+    bool damaged(uint32_t index) const { return hopeless != kNone && (index > hopeless ? index - hopeless : hopeless - index) <= kSameDamage; }
 
     Frame concealed(VideoDecoder& owner, uint32_t index) {
         uint32_t earlier = index;
@@ -356,10 +372,12 @@ struct VideoDecoder::Impl {
         if (softMask) softMask->reset();
         clear();
         kept = INT64_MIN;
+        oldest = INT64_MAX;
     }
 
     void store(const Picture& p) {
         ++shown;
+        if (p.stamp < oldest) oldest = p.stamp;
         if (p.color.known) {
             std::lock_guard<std::mutex> hold(lock);
             if (!shape.color.known) shape.color = p.color;
@@ -422,7 +440,8 @@ struct VideoDecoder::Impl {
         if (!queue) return decodeSoft(job);
         if (!worker.joinable()) worker = std::thread([this, limit = workerLimit()] { const QuietWork quiet(limit); work(); });
         {
-            std::lock_guard<std::mutex> hold(lock);
+            std::unique_lock<std::mutex> hold(lock);
+            arrived.wait(hold, [&] { return jobs.size() < kMostQueued; });
             jobs.push_back(std::move(job));
         }
         queued.notify_one();
@@ -653,14 +672,28 @@ Frame VideoDecoder::frame(uint32_t index) {
     } else {
         image = d.take(pts);
     }
-    if (!image && !d.failed && d.backKeys < 3 && !d.keys.empty() && d.keyFor(item.first) != d.keys.front()) {
+    if (!image && !d.failed && d.oldest > d.floor && d.backKeys < 3 && !d.keys.empty() && d.keyFor(item.first) != d.keys.front()) {
         const uint32_t saved = d.backKeys++;
         d.next = kNone;
         Frame retried = frame(index);
         d.backKeys = saved;
         return retried;
     }
-    if (!image && d.swap()) return frame(index);
+    if (!image && (d.failed || !d.damaged(index))) {
+        const bool refused = d.failed;
+        const uint32_t ahead = d.ahead;
+        auto again = d.spare;
+        std::unique_ptr<SoftDecoder> parked;
+        if (d.swap(&parked)) {
+            Frame other = frame(index);
+            if (!refused && index < d.lost.size() && d.lost[index]) {
+                d.resume(std::move(parked), index);
+                d.spare = std::move(again);
+                d.ahead = ahead;
+            }
+            return other;
+        }
+    }
     if (!image) {
         if (d.lost.size() < d.list.size()) d.lost.resize(d.list.size(), false);
         d.lost[index] = true;

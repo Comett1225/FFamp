@@ -338,6 +338,11 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   earlier, at the first I picture on the way, so the refresh is complete before the asked frame (x264's recovery count can be longer
   than one key interval: 31 pictures at keyint 30), and when that start is a P picture too it gets no reset and the file's first key frame, an I
   picture, is fed before it, so VideoToolbox has a picture to refer to until the refresh replaces it.
+- A frame that never arrives after a jump is asked for again from up to three key frames earlier, but only when no earlier picture came
+  out since the decoder started: a decoder that already showed pictures before it is past its recovery, so the frame is damaged and
+  decoding the groups before it again (up to ten of them) would only hold up playback.
+- At most 32 packets wait for a software or desktop decoder; reading ahead stops until it takes one, so a jump in a file with one key
+  frame does not hold the file in memory.
 - A jump restarts the decoder when the asked frame's key frame lies before the key frame the running decode started at (VideoToolbox,
   Media Foundation, VA-API and the software decoders alike): the frame just before an open-GOP key frame is that key frame's leading
   picture, after it in the file, and continuing from the key frame would decode it without its references.
@@ -672,7 +677,9 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   behind them. The software decoder takes a stream the system decoder refuses at open (Windows N without Media Foundation, H.264
   above 8 bits or other than 4:2:0, pictures under 64 pixels, no driver), and also later: when the system decoder's `decode` fails, or
   a frame does not come out of it even after the restarts at earlier key frames, `VideoDecoder` opens the software decoder once,
-  starts again at a key frame and keeps it for the rest of the stream (`backend()` then names it). `FFAMP_OWN_H264` puts FFamp's own
+  starts again at a key frame and keeps it for the rest of the stream (`backend()` then names it). When the software decoder has no
+  picture for that frame either, the frame is at fault, not the decoder (a cut recording that starts with leading pictures of an
+  open GOP, a damaged packet): the system decoder goes on, and missing frames within 16 of that one are not tried again. `FFAMP_OWN_H264` puts FFamp's own
   H.264 decoder first (Windows and Linux; for tests and speed comparisons); `FFAMP_FAIL_SYSTEM_VIDEO=N` makes the system video
   decoder fail from its Nth sample, to test that hand-over.
 - Media Foundation and VA-API only get the profiles they decode: H.264 8-bit 4:2:0, HEVC Main and Main 10 4:2:0 and MPEG-1/2 4:2:0

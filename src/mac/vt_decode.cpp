@@ -29,6 +29,7 @@ void keepFewerVideoFrames(bool on) { fewerFrames = on; }
 namespace {
 
 const uint32_t kNone = 0xFFFFFFFFu;
+const size_t kMostQueued = 32;
 const CFStringRef kAlphaKey = CFSTR("absent.alpha");
 
 void number(CFMutableDictionaryRef dict, CFStringRef key, int32_t value) {
@@ -283,7 +284,8 @@ struct VideoDecoder::Impl {
     std::map<int64_t, CVPixelBufferRef> ready;
     std::atomic<uint64_t> shown{0};
     std::atomic<int64_t> floor{0};
-    bool keep = true;
+    std::atomic<int64_t> oldest{INT64_MAX};
+    std::atomic<bool> keep{true};
     bool avc = false;
     bool resetNext = false;
     int64_t leadingBefore = INT64_MIN;
@@ -567,12 +569,14 @@ struct VideoDecoder::Impl {
         }
         clear();
         kept = INT64_MIN;
+        oldest = INT64_MAX;
         resetNext = avc;
         leadingUntil = 0;
     }
 
     void store(const Picture& p, CVBufferRef labels = nullptr) {
         ++shown;
+        if (p.stamp < oldest) oldest = p.stamp;
         if (p.color.known) {
             std::lock_guard<std::mutex> hold(lock);
             if (!shape.color.known || p.color.matrix == 0) shape.color = p.color;
@@ -680,7 +684,8 @@ struct VideoDecoder::Impl {
         if (!queue) return decodeSoft(job);
         if (!worker.joinable()) worker = std::thread([this, limit = workerLimit()] { const QuietWork quiet(limit); work(); });
         {
-            std::lock_guard<std::mutex> hold(lock);
+            std::unique_lock<std::mutex> hold(lock);
+            arrived.wait(hold, [&] { return jobs.size() < kMostQueued; });
             jobs.push_back(std::move(job));
         }
         queued.notify_one();
@@ -1050,7 +1055,7 @@ Frame VideoDecoder::frame(uint32_t index) {
     } else {
         buffer = d.take(pts);
     }
-    if (!buffer && d.soft && d.backKeys < 3 && !d.keys.empty() && d.keyFor(item.first) != d.keys.front()) {
+    if (!buffer && d.soft && d.oldest > d.floor && d.backKeys < 3 && !d.keys.empty() && d.keyFor(item.first) != d.keys.front()) {
         const uint32_t saved = d.backKeys++;
         d.next = kNone;
         Frame retried = frame(index);

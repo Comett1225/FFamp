@@ -98,11 +98,12 @@ MPEG-2), VA-API on Linux (H.264, HEVC, VP9, AV1), MediaCodec on Android. On Wind
 on mid-stream or gives no picture for goes to the software decoder, which keeps it to the end. `VideoDecoder::backend()` names the
 decoder in use (`mediafoundation-gpu`, `mediafoundation`, `vaapi`, `h264`, `libde265`, ...).
 
-Matroska, WebM and transport stream files have no index, so `Reader::open` walks the whole file to find the packets: seconds for an
-hour of video that is not in the system's file cache. The readers of one file share that index. It is found again by the file's
-identity, size and time of change, is freed with the last reader, and is kept a while longer for the last two such files, so opening the
-same file again (a second layer, a seek in another decoder, a thumbnail) costs nothing. The first open should still not be on the
-thread that draws. MP4 and MOV files hold their own index and open in milliseconds.
+`Reader::open` walks the whole file for formats that hold no complete index: Matroska and WebM, transport streams, Windows Media, Ogg,
+raw sound files, and AVI with H.264 or HEVC inside. That takes seconds for an hour of video that is not in the system's file cache. The
+readers of one file share the result: it is found again by the file's identity, size and time of change, is freed with the last reader,
+and is kept for the last two such files that took longer than 20 ms, so opening the same file again (a second layer, a thumbnail, its
+sound) costs nothing. Each reader still has its own file handle, and none stays open for the kept index. The first open should not
+be on the thread that draws. MP4 and MOV files hold their own index and open in milliseconds.
 
 `VideoDecoder::interrupt(true)` may be called from any thread while another one is inside `frame()`: the running call ends within one
 packet and returns an empty frame, and every later call returns an empty frame at once until `interrupt(false)`. The frame is not

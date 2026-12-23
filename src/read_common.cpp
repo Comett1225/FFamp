@@ -181,6 +181,13 @@ void Source::close() {
     file = nullptr;
 }
 
+void Source::swap(Source& other) {
+    std::swap(file, other.file);
+    std::swap(total, other.total);
+    std::swap(heldAt, other.heldAt);
+    held.swap(other.held);
+}
+
 std::shared_ptr<void> sharedIndex(const std::string& path, const std::function<std::shared_ptr<void>()>& build) {
     struct Shelved {
         FileMark mark;

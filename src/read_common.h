@@ -22,6 +22,8 @@ public:
     ~Source();
     bool open(const std::string& path);
     void close();
+    void swap(Source& other);
+    bool ready() const { return file; }
     uint64_t size() const { return total; }
     const uint8_t* view(uint64_t at, size_t count);
     bool read(uint64_t at, uint8_t* out, size_t count);

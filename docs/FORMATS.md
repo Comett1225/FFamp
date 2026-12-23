@@ -65,3 +65,19 @@ GAP_TABLE
   exactly there, else the picture is read again band after band. A noisy 1920x1080 picture takes about 10 ms on an M-series Mac.
 - Not checked against real camera files: peak tables and the second coefficient pass, which GoPro's encoder can write and FFmpeg's
   never does.
+
+## MXF (`src/mxf_read.cpp`, format name `mxf`)
+
+- Video: MPEG-2 (XDCAM, D-10/IMX), H.264 (XAVC, AVC-Intra), HEVC, DNxHD and DNxHR, ProRes, DV, DVCPRO 50 and DVCPRO HD. JPEG 2000 is
+  named (`mjp2`) but not decoded. The codec is recognised by the first bytes of the picture, not by the label in the header.
+- Sound: PCM of 16, 24 and 32 bits, BWF and AES3, and the AES3 blocks of D-10 with up to 8 channels. Every sound element is a track of
+  its own, as in FFmpeg; cameras often store one channel per track. Compressed sound (MPEG audio, Dolby E) is left out.
+- One element per picture (OP1a) and one element for the whole clip (OPAtom, P2 cards), cut up by the edit unit size or the index.
+- Opening jumps from key to key and reads the first bytes of long-GOP pictures: 1.7 GB of XDCAM opened in 0.04 s. A file that was cut
+  off or never finished works up to its last whole picture, because the pictures are found without the index at the end.
+- Picture order: MPEG-2 from the picture types, H.264 from its own picture order count, HEVC from the index. Many programs write
+  zeros for H.264 into the index, so it is not trusted there.
+- AVC-Intra files without parameter sets get the standard ones for their size, as in FFmpeg.
+- Not used: material package edits, offsets and origins (every element plays from its first picture), timecode, encrypted essence, the
+  bytes that may stand in front of the header (run-in), and pictures spread over several files (OPAtom keeps sound in separate files).
+- DVCPRO HD, which macOS refuses, now uses FFamp's own DV decoder on Apple devices too, also in MOV and AVI.

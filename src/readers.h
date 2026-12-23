@@ -15,6 +15,7 @@ std::unique_ptr<Reader> openAvi(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openCaf(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openAsf(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openProgramStream(const std::string& path, std::string* error);
+std::unique_ptr<Reader> openMxf(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openFlv(const std::string& path, std::string* error);
 int flvPictureShape(const uint8_t* data, size_t size, int& width, int& height);
 int64_t flashAdpcmFrames(int channels, int code, uint64_t bytes);

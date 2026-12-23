@@ -202,6 +202,80 @@ def cfhd():
         craft("cf_%s.mov" % name, data("cf_422.mov").replace(old, new))
 
 
+
+def klv(b):
+    at = 0
+    while at + 17 <= len(b):
+        size, lead = b[at + 16], 17
+        if size & 128:
+            lead += size & 127
+            size = int.from_bytes(b[at + 17:at + lead], "big")
+        yield b[at:at + 16], b[at + lead:at + lead + size], b[at:at + lead + size]
+        at += lead + size
+
+
+def mxf():
+    tone = lambda t: sound(48000, t)
+    make("mx_long.mxf", *video("640x352"), *tone("3"), "-c:v", "mpeg2video", "-g", "12", "-bf", "2", "-b:v", "6M", "-c:a", "pcm_s16le")
+    make("mx_intra.mxf", *video("640x352", "30000/1001", "1"), *tone("1"), "-c:v", "mpeg2video", "-g", "1", "-b:v", "20M", "-c:a", "pcm_s24le")
+    make("mx_xdcam.mxf", *video("1920x1080", "25", "1"), *tone("1"), *tone("1"), "-map", "0", "-map", "1", "-map", "2", "-c:v", "mpeg2video", "-pix_fmt", "yuv422p", "-b:v", "50M", "-bf", "2", "-flags", "+ildct+ilme", "-c:a", "pcm_s24le")
+    make("mx_h264.mxf", *video("640x352", "50"), *tone("3"), *X264, "-c:a", "pcm_s16le")
+    make("mx_h264_open.mxf", *video("640x352", "24000/1001"), *X264, "-x264-params", "open-gop=1:b-pyramid=2:bframes=5:b-adapt=0")
+    for name, fields, params in (("p", "", ""), ("i", "interlace,", ":tff=1")):
+        make("mx_avci_%s.mxf" % name, *video("1920x1080", "25", "0.4"), "-vf", fields + "format=yuv422p10le", "-c:v", "libx264", "-x264-params", "avcintra-class=100:keyint=1" + params, "-r", "25")
+    make("mx_dnx.mxf", *video("1920x1080", "25", "0.4"), *tone("0.4"), "-c:v", "dnxhd", "-pix_fmt", "yuv422p", "-b:v", "120M", "-c:a", "pcm_s16le")
+    make("mx_dnx_i.mxf", *video("1920x1080", "25", "0.4"), "-c:v", "dnxhd", "-pix_fmt", "yuv422p10le", "-b:v", "185M", "-flags", "+ildct+ilme")
+    make("mx_dnxhr.mxf", *video("1280x720", "25", "0.4"), "-c:v", "dnxhd", "-profile:v", "dnxhr_hqx", "-pix_fmt", "yuv422p10le")
+    make("mx_prores.mxf", *video("640x352", "25", "1"), *tone("1"), "-c:v", "prores_ks", "-profile:v", "hq", "-c:a", "pcm_s24le")
+    make("mx_prores_i.mxf", *video("720x576", "25", "0.4"), "-c:v", "prores_ks", "-flags", "+ildct+ilme")
+    make("mx_dv.mxf", *video("720x576", "25", "1"), *tone("1"), "-c:v", "dvvideo", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le")
+    make("mx_dv50.mxf", *video("720x480", "30000/1001", "1"), "-c:v", "dvvideo", "-pix_fmt", "yuv422p")
+    make("mx_dvhd.mxf", *video("1440x1080", "25", "0.4"), "-c:v", "dvvideo", "-pix_fmt", "yuv422p")
+    make("mx_d10.mxf", *video("720x576", "25", "1"), "-f", "lavfi", "-i", "anoisesrc=r=48000:d=1:a=0.1", "-ac", "4", *"-c:v mpeg2video -pix_fmt yuv422p -g 1 -intra_vlc 1 -non_linear_quant 1 -qmin 1 -qmax 12 -b:v 50M -minrate 50M -maxrate 50M -bufsize 2000000 -rc_init_occupancy 2000000 -flags +ildct+low_delay -intra_dc_precision 2 -ps 1 -c:a pcm_s16le -f mxf_d10".split())
+    make("mx_atom.mxf", *video("1920x1080", "25", "0.4"), "-c:v", "dnxhd", "-pix_fmt", "yuv422p", "-b:v", "120M", "-f", "mxf_opatom")
+    make("mx_atom_sound.mxf", *tone("2"), "-c:a", "pcm_s16le", "-ac", "1", "-f", "mxf_opatom")
+    make("mx_jp2.mxf", *video("320x240", "25", "0.4"), "-c:v", "jpeg2000", "-pix_fmt", "yuv422p10le")
+    for name in ("mx_long.mxf", "mx_h264.mxf"):
+        whole = data(name)
+        if not whole:
+            continue
+        parts, at, clip, table = list(klv(whole)), 0, b"", b""
+        flags = []
+        for key, value, _ in parts:
+            if key[4:10] == bytes.fromhex("025301010d01") and key[12:14] == b"\1\x10":
+                spot = value.find(b"\x3f\x0a")
+                count, step = struct.unpack(">2I", value[spot + 4:spot + 12])
+                flags += [value[spot + 12 + i * step:spot + 15 + i * step] for i in range(count)]
+        out, wrote, index = b"", False, 0
+        for key, value, _ in parts:
+            if key[4:12] == bytes.fromhex("010201010d010301") and key[12] == 0x15:
+                table += flags[index] + struct.pack(">Q", len(clip))
+                clip += value
+                index += 1
+        for key, value, raw in parts:
+            if key[4:12] == bytes.fromhex("010201010d010301"):
+                if key[12] == 0x15 and not wrote:
+                    wrote = True
+                    out += key + b"\x88" + struct.pack(">Q", len(clip)) + clip
+                continue
+            if key[4:10] == bytes.fromhex("025301010d01") and key[12:14] == b"\1\x10":
+                if table is None:
+                    continue
+                body = value[:value.find(b"\x3f\x0a")].replace(b"\x3f\x0d\0\x08" + value[value.find(b"\x3f\x0d") + 4:][:8], b"\x3f\x0d\0\x08" + struct.pack(">Q", index))
+                entries = struct.pack(">2I", index, 11) + table
+                body += b"\x3f\x0a" + struct.pack(">H", min(len(entries), 65535)) + entries
+                raw = key + b"\x83" + len(body).to_bytes(3, "big") + body
+                table = None
+            out += raw
+        craft(name.replace(".mxf", "_clip.mxf"), out)
+    whole = data("mx_avci_p.mxf")
+    for name in ("p", "i"):
+        whole = bytearray(data("mx_avci_%s.mxf" % name))
+        for at in range(len(whole) - 4):
+            if whole[at:at + 3] == b"\0\0\1" and whole[at + 3] & 31 in (7, 8) and whole[at + 3] & 128 == 0:
+                whole[at + 3] = 12
+        craft("mx_avci_%s_bare.mxf" % name, bytes(whole))
+
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:
     globals()[group]()

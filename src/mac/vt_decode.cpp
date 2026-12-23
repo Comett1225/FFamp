@@ -901,7 +901,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
 
     auto softly = [&]() -> std::unique_ptr<VideoDecoder> {
         if (track.alpha && (vp8 || vp9)) d.softMask = openVpxDecoder(vp8, nullptr);
-        d.soft = own ? openOwnVideo(track, error) : mpeg ? openMpegVideo(track.config, error) : jpeg ? openStillDecoder(error) : apv ? openApvDecoder(error) : av1 ? openDav1d(int(d.ahead), error) : openVpxDecoder(vp8, error);
+        d.soft = own ? openOwnVideo(track, error) : tape ? openDv() : mpeg ? openMpegVideo(track.config, error) : jpeg ? openStillDecoder(error) : apv ? openApvDecoder(error) : av1 ? openDav1d(int(d.ahead), error) : openVpxDecoder(vp8, error);
         if (!d.soft) return nullptr;
         if (av1) d.ahead += d.ahead / 2;
         if (jpeg) {
@@ -984,7 +984,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
     d.attributes = picture;
     if (status != noErr) {
         d.session = nullptr;
-        if (vp9 || av1 || mpeg) return softly();
+        if (vp9 || av1 || mpeg || tape) return softly();
         if (h264) return ownH264();
         if (part2) return fail("this MPEG-4 video uses Advanced Simple Profile tools (B-frames, quarter-pixel motion or custom matrices) that the system decoder cannot play");
         return fail("the system video decoder refused this stream");

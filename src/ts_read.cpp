@@ -1296,26 +1296,13 @@ protected:
     }
 
     static std::vector<uint32_t> counted(const Stream& s) {
-        const std::vector<Sample>& samples = s.track.samples;
-        std::vector<int64_t> counts(samples.size(), 0);
-        std::vector<uint32_t> shown(samples.size());
-        const int64_t span = int64_t(1) << s.info.orderBits;
-        int64_t base = 0, before = 0, high = 0;
-        for (size_t i = 0; i < samples.size(); ++i) {
-            shown[i] = uint32_t(i);
-            const int64_t count = s.pictures[i].temporal;
-            if (samples[i].sync) {
-                base = high + 2 * span;
-                before = 0;
-            }
-            if (count < before && before - count >= span / 2) base += span;
-            else if (count > before && count - before > span / 2) base -= span;
-            before = count;
-            counts[i] = base + count;
-            high = std::max(high, counts[i]);
+        std::vector<int64_t> counts;
+        std::vector<bool> fresh;
+        for (size_t i = 0; i < s.track.samples.size(); ++i) {
+            counts.push_back(s.pictures[i].temporal);
+            fresh.push_back(s.track.samples[i].sync);
         }
-        std::stable_sort(shown.begin(), shown.end(), [&](uint32_t a, uint32_t b) { return counts[a] < counts[b]; });
-        return shown;
+        return countedOrder(counts, fresh, s.info.orderBits);
     }
 
     void time(Stream& s, int64_t usual) {

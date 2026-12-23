@@ -167,22 +167,6 @@ std::string tagName(const std::string& name) {
     return name;
 }
 
-bool sliceOrder(const uint8_t* nal, size_t size, const VideoInfo& sps, int64_t& lsb) {
-    if (sps.orderType != 0 || sps.orderBits < 4 || sps.orderBits > 16) return false;
-    std::vector<uint8_t> plain = unescape(nal, std::min<size_t>(size, 64));
-    if (plain.size() < 2) return false;
-    BitReader r{plain.data() + 1, plain.size() - 1};
-    r.ue();
-    r.ue();
-    r.ue();
-    if (sps.separatePlanes) r.skip(2);
-    r.skip(size_t(sps.frameNumBits));
-    if (sps.interlaced && r.bit()) r.skip(1);
-    if ((nal[0] & 31) == 5) r.ue();
-    lsb = r.bits(sps.orderBits);
-    return r.ok;
-}
-
 class AsfReader : public FileReader {
 public:
     std::vector<Stream> streams;

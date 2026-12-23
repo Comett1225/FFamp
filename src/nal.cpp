@@ -384,4 +384,42 @@ std::vector<uint8_t> buildHevcConfig(const NalList& vps, const NalList& sps, con
     return b.d;
 }
 
+bool sliceOrder(const uint8_t* nal, size_t size, const VideoInfo& sps, int64_t& lsb) {
+    if (sps.orderType != 0 || sps.orderBits < 4 || sps.orderBits > 16) return false;
+    std::vector<uint8_t> plain = unescape(nal, std::min<size_t>(size, 64));
+    if (plain.size() < 2) return false;
+    BitReader r{plain.data() + 1, plain.size() - 1};
+    r.ue();
+    r.ue();
+    r.ue();
+    if (sps.separatePlanes) r.skip(2);
+    r.skip(size_t(sps.frameNumBits));
+    if (sps.interlaced && r.bit()) r.skip(1);
+    if ((nal[0] & 31) == 5) r.ue();
+    lsb = r.bits(sps.orderBits);
+    return r.ok;
+}
+
+std::vector<uint32_t> countedOrder(const std::vector<int64_t>& counts, const std::vector<bool>& fresh, int orderBits) {
+    std::vector<int64_t> whole(counts.size(), 0);
+    std::vector<uint32_t> shown(counts.size());
+    const int64_t span = int64_t(1) << orderBits;
+    int64_t base = 0, before = 0, high = 0;
+    for (size_t i = 0; i < counts.size(); ++i) {
+        shown[i] = uint32_t(i);
+        const int64_t count = counts[i];
+        if (fresh[i]) {
+            base = high + 2 * span;
+            before = 0;
+        }
+        if (count < before && before - count >= span / 2) base += span;
+        else if (count > before && count - before > span / 2) base -= span;
+        before = count;
+        whole[i] = base + count;
+        high = std::max(high, whole[i]);
+    }
+    std::stable_sort(shown.begin(), shown.end(), [&](uint32_t a, uint32_t b) { return whole[a] < whole[b]; });
+    return shown;
+}
+
 }

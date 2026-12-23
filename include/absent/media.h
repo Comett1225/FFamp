@@ -185,6 +185,22 @@ struct Frame {
     explicit operator bool() const { return native != nullptr; }
 };
 
+struct PlaneView {
+    const uint8_t* data[3] = {nullptr, nullptr, nullptr};
+    size_t stride[3] = {0, 0, 0};
+    int width = 0;
+    int height = 0;
+    int chromaWidth = 0;
+    int chromaHeight = 0;
+    int bits = 8;
+    int shift = 0;
+    bool interleaved = false;
+    bool alpha = false;
+    Color color;
+};
+
+bool viewPlanes(const Frame& frame, const std::function<bool(const PlaneView&)>& use);
+bool planesToBGRA(const PlaneView& planes, uint8_t* out, size_t stride);
 bool copyI420(const Frame& frame, std::vector<uint8_t>& out);
 bool copyYuv(const Frame& frame, std::vector<uint8_t>& out);
 bool copyBGRA(const Frame& frame, std::vector<uint8_t>& out);

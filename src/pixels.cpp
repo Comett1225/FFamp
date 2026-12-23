@@ -2,6 +2,7 @@
 #include "soft_video.h"
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -139,6 +140,48 @@ float softKnee(float m) {
     return m <= k ? m : k + (1 - k) * (m - k) / ((m - k) + (1 - k));
 }
 
+void firstLight(const float* __restrict l, const float* __restrict cbs, const float* __restrict crs, int* __restrict out, int width, float kr, float kb, float kg) {
+    const float toRed = 2 * (1 - kr), toBlue = 2 * (1 - kb);
+    for (int x = 0; x < width; ++x) {
+        float r = l[x] + toRed * crs[x], bl = l[x] + toBlue * cbs[x];
+        float g = (l[x] - kr * r - kb * bl) / kg;
+        r = std::min(std::max(r, 0.0f), 1.0f);
+        g = std::min(std::max(g, 0.0f), 1.0f);
+        bl = std::min(std::max(bl, 0.0f), 1.0f);
+        out[x] = int(r * 65535 + 0.5f) >> 4;
+        out[width + x] = int(g * 65535 + 0.5f) >> 4;
+        out[2 * width + x] = int(bl * 65535 + 0.5f) >> 4;
+    }
+}
+
+float fifthRoot(float x) {
+    float y = std::bit_cast<float>(std::bit_cast<int32_t>(x) / 5 + 852283392);
+    for (int k = 0; k < 3; ++k) y = 0.8f * y + 0.2f * x / (y * y * y * y);
+    return y;
+}
+
+void lastLight(float* __restrict light, int* __restrict out, int width, bool hlg) {
+    float* __restrict r = light;
+    float* __restrict g = light + width;
+    float* __restrict b = light + 2 * width;
+    if (hlg) {
+        for (int x = 0; x < width; ++x) {
+            const float gain = 4.926f * fifthRoot(std::max(0.2627f * r[x] + 0.678f * g[x] + 0.0593f * b[x], 1e-6f));
+            r[x] *= gain;
+            g[x] *= gain;
+            b[x] *= gain;
+        }
+    }
+    for (int x = 0; x < width; ++x) {
+        const float red = 1.6605f * r[x] - 0.5876f * g[x] - 0.0728f * b[x], green = -0.1246f * r[x] + 1.1329f * g[x] - 0.0083f * b[x], blue = -0.0182f * r[x] - 0.1006f * g[x] + 1.1187f * b[x];
+        const float peak = std::max(std::max(red, green), std::max(blue, 1e-6f));
+        const float scale = softKnee(peak) / peak;
+        out[x] = int(std::min(std::max(red * scale, 0.0f), 1.0f) * 4095.0f + 0.5f);
+        out[width + x] = int(std::min(std::max(green * scale, 0.0f), 1.0f) * 4095.0f + 0.5f);
+        out[2 * width + x] = int(std::min(std::max(blue * scale, 0.0f), 1.0f) * 4095.0f + 0.5f);
+    }
+}
+
 }
 
 void inParallel(int rows, const std::function<void(int, int)>& work) {
@@ -256,8 +299,13 @@ void rowsToBGRA(const Picture& p, uint8_t* out, size_t stride, bool redFirst, in
     const size_t cw = size_t(p.chromaWidth);
     std::vector<uint16_t> luma(size_t(p.width)), a(cw), b(cw);
     std::vector<float> u(cw + 1), v(cw + 1);
-    const bool quick = !hdr && (!halfColumns || cw * 2 >= size_t(p.width));
-    std::vector<float> lumaLevel, padded[2], wide[2];
+    const bool quick = !halfColumns || cw * 2 >= size_t(p.width);
+    std::vector<float> lumaLevel, padded[2], wide[2], light;
+    std::vector<int> steps;
+    if (quick && hdr) {
+        light.resize(size_t(p.width) * 3);
+        steps.resize(size_t(p.width) * 3);
+    }
     if (quick) {
         lumaLevel.resize(size_t(p.width));
         for (auto& line : padded) line.resize(cw + 2);
@@ -297,6 +345,17 @@ void rowsToBGRA(const Picture& p, uint8_t* out, size_t stride, bool redFirst, in
             level(luma.data(), lumaLevel.data(), p.width, lumaBase, lumaScale);
             const float* cbs = halfColumns ? wide[0].data() : padded[0].data() + 1;
             const float* crs = halfColumns ? wide[1].data() : padded[1].data() + 1;
+            if (hdr) {
+                firstLight(lumaLevel.data(), cbs, crs, steps.data(), p.width, kr, kb, kg);
+                for (size_t x = 0; x < light.size(); ++x) light[x] = linear[size_t(steps[x])];
+                lastLight(light.data(), steps.data(), p.width, hlg);
+                const int* shades[3] = {steps.data() + (redFirst ? 0 : 2 * p.width), steps.data() + p.width, steps.data() + (redFirst ? 2 * p.width : 0)};
+                for (int x = 0; x < p.width; ++x) {
+                    for (int k = 0; k < 3; ++k) row[4 * x + k] = uint8_t(levels.encode[size_t(shades[k][x])]);
+                    row[4 * x + 3] = 255;
+                }
+                continue;
+            }
             if (redFirst) sdrRow<0, 2>(lumaLevel.data(), cbs, crs, row, p.width, kr, kb, kg);
             else sdrRow<2, 0>(lumaLevel.data(), cbs, crs, row, p.width, kr, kb, kg);
             continue;
@@ -360,6 +419,44 @@ bool pictureToBGRA(const Picture& p, uint8_t* out, size_t stride, bool redFirst)
     if (p.width <= 0 || p.height <= 0 || p.chromaWidth <= 0 || p.chromaHeight <= 0 || p.bits < 8 || p.bits > 16) return false;
     inParallel(p.height, [&](int from, int to) { rowsToBGRA(p, out, stride, redFirst, from, to); });
     return true;
+}
+
+bool viewPlanes(const Frame& frame, const std::function<bool(const PlaneView&)>& use) {
+    return frame && withPixelBuffer(frame.native.get(), [&](const Picture& p) {
+        PlaneView seen;
+        for (int k = 0; k < 3; ++k) {
+            seen.data[k] = p.plane[k];
+            seen.stride[k] = p.stride[k];
+        }
+        seen.width = p.width;
+        seen.height = p.height;
+        seen.chromaWidth = p.chromaWidth;
+        seen.chromaHeight = p.chromaHeight;
+        seen.bits = p.bits;
+        seen.shift = p.shift;
+        seen.interleaved = p.interleaved;
+        seen.alpha = p.alpha != nullptr;
+        seen.color = frame.color;
+        seen.color.full = p.color.full;
+        return use(seen);
+    });
+}
+
+bool planesToBGRA(const PlaneView& planes, uint8_t* out, size_t stride) {
+    Picture p;
+    for (int k = 0; k < 3; ++k) {
+        p.plane[k] = planes.data[k];
+        p.stride[k] = planes.stride[k];
+    }
+    p.width = planes.width;
+    p.height = planes.height;
+    p.chromaWidth = planes.chromaWidth;
+    p.chromaHeight = planes.chromaHeight;
+    p.bits = planes.bits;
+    p.shift = planes.shift;
+    p.interleaved = planes.interleaved;
+    p.color = planes.color;
+    return pictureToBGRA(p, out, stride);
 }
 
 void bgraToI420(const uint8_t* pixels, size_t stride, int width, int height, uint8_t* out, bool redFirst) {

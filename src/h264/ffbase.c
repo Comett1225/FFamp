@@ -26,7 +26,7 @@ int av_get_cpu_flags(void)
     return flags;
 }
 
-static int log_level = -1;
+static atomic_int log_level = -1;
 
 void av_log(void *avcl, int level, const char *fmt, ...)
 {

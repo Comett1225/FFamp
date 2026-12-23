@@ -10,6 +10,7 @@
 #include <dxgi.h>
 #include <windows.h>
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -53,7 +54,7 @@ struct NvencEncoder : SoftEncoder {
     int64_t previousPts = 0;
     int64_t previousDuration = 0;
     bool hasPrevious = false;
-    bool stopped = false;
+    std::atomic<bool> stopped{false};
     int frame = 0;
 
     ~NvencEncoder() override {

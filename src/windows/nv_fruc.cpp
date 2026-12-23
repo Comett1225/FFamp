@@ -417,7 +417,7 @@ struct NvFrucImpl : NvFruc {
         output.output.timestamp = middleTime;
         output.output.repeated = &repeated;
         const int status = api.process(handle, &input, &output);
-        trace("next process", status);
+        if (status != 0) trace("next process", status);
         if (status != 0) {
             problem = "process returned " + std::to_string(status);
             return false;

@@ -1014,8 +1014,16 @@ struct Section {
     }
 };
 
+struct Run {
+    uint64_t at = 0;
+    uint64_t file = 0;
+    uint32_t size = 0;
+};
+
 struct TsIndex {
     Geometry shape;
+    const char* label = "mpegts";
+    std::map<uint32_t, std::vector<Run>> runs;
     std::vector<Track> list;
     std::vector<std::vector<Where>> places;
     std::vector<Flavor> flavors;
@@ -1024,11 +1032,11 @@ struct TsIndex {
 class TsReader : public Reader {
 public:
     ~TsReader() override { if (file) fclose(file); }
-    const char* format() const override { return "mpegts"; }
+    const char* format() const override { return shared->label; }
     const std::vector<Track>& tracks() const override { return shared->list; }
 
     bool read(const Track& track, uint32_t index, uint8_t* out) override {
-        const auto& [shape, list, places, flavors] = *shared;
+        const auto& [shape, label, runs, list, places, flavors] = *shared;
         size_t slot = 0;
         while (slot < list.size() && list[slot].id != track.id) ++slot;
         if (slot == list.size() || index >= list[slot].samples.size() || index >= places[slot].size()) return false;
@@ -1477,9 +1485,6 @@ protected:
 
 class PsReader : public TsReader {
 public:
-    const char* label = "mpeg";
-    const char* format() const override { return label; }
-
     bool plain(const std::string& path) {
         if (!source.open(path)) return false;
         const uint64_t size = source.size();
@@ -1490,7 +1495,40 @@ public:
         if (be32(h) == 0x7FFE8001u) flavor = Flavor::Dts;
         else if ((be32(h + 4) & 0xFFFFFFFEu) == 0xF8726FBAu) flavor = Flavor::TrueHd;
         else if (!started || !pictureFlavor(h, size_t(std::min<uint64_t>(size, 400)), flavor)) return false;
-        label = flavor == Flavor::Mpeg ? "mpegvideo" : flavor == Flavor::Avc ? "h264" : flavor == Flavor::Hevc ? "hevc" : flavor == Flavor::Dts ? "dts" : "truehd";
+        const char* label = flavor == Flavor::Mpeg ? "mpegvideo" : flavor == Flavor::Avc ? "h264" : flavor == Flavor::Hevc ? "hevc" : flavor == Flavor::Dts ? "dts" : "truehd";
+        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, [&]() -> std::shared_ptr<void> {
+            shared = std::make_shared<TsIndex>();
+            shared->label = label;
+            return scan(flavor) ? shared : nullptr;
+        }));
+        if (shared) return true;
+        shared = std::make_shared<TsIndex>();
+        return false;
+    }
+
+    bool open(const std::string& path, std::string* error) {
+        auto fail = [&](const char* text) {
+            if (error) *error = text;
+            return false;
+        };
+        if (!source.open(path)) return fail("cannot open file");
+        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, [&] {
+            shared = std::make_shared<TsIndex>();
+            shared->label = "mpeg";
+            walk();
+            return shared;
+        }));
+        if (shared->list.empty()) return fail("no supported streams in the program stream");
+        return true;
+    }
+
+private:
+    Source source;
+    std::map<uint32_t, uint8_t> kinds;
+
+    bool scan(Flavor flavor) {
+        const uint64_t size = source.size();
+        std::vector<Track>& list = shared->list;
         std::vector<std::unique_ptr<Stream>> streams;
         Clocks clocks;
         Stream* stream = add(streams, flavor, 0xE0);
@@ -1500,7 +1538,7 @@ public:
             const size_t count = size_t(std::min<uint64_t>(size - at, 1 << 20));
             const uint8_t* data = source.view(at, count);
             if (!data) break;
-            runs[0xE0].push_back({at, at, uint32_t(count)});
+            shared->runs[0xE0].push_back({at, at, uint32_t(count)});
             stream->feed(data, count, at, 0, true);
             at += count;
         }
@@ -1527,30 +1565,10 @@ public:
         return true;
     }
 
-    bool open(const std::string& path, std::string* error) {
-        auto fail = [&](const char* text) {
-            if (error) *error = text;
-            return false;
-        };
-        if (!source.open(path)) return fail("cannot open file");
-        walk();
-        if (list.empty()) return fail("no supported streams in the program stream");
-        return true;
-    }
-
-private:
-    struct Run {
-        uint64_t at = 0;
-        uint64_t file = 0;
-        uint32_t size = 0;
-    };
-
-    Source source;
-    std::map<uint32_t, std::vector<Run>> runs;
-    std::map<uint32_t, uint8_t> kinds;
-
     bool gather(uint32_t id, uint64_t offset, const Where& where) override {
-        const std::vector<Run>& pieces = runs[id];
+        const auto found = shared->runs.find(id);
+        if (found == shared->runs.end()) return false;
+        const std::vector<Run>& pieces = found->second;
         auto piece = std::upper_bound(pieces.begin(), pieces.end(), offset, [](uint64_t at, const Run& run) { return at < run.at; });
         if (piece == pieces.begin()) return false;
         --piece;
@@ -1722,7 +1740,7 @@ private:
         if (timed) stamp(*stream, pts, dts, streams, clocks);
         at += from;
         if (at >= end) return;
-        runs[id].push_back({stream->position, at, uint32_t(end - at)});
+        shared->runs[id].push_back({stream->position, at, uint32_t(end - at)});
         while (at < end) {
             const size_t count = size_t(std::min<uint64_t>(end - at, 1 << 16));
             const uint8_t* data = source.view(at, count);

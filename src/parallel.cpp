@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 
@@ -16,9 +17,10 @@ struct Pool {
     std::condition_variable done;
     const std::function<void(size_t)>* job = nullptr;
     size_t count = 0;
-    std::atomic<size_t> next{0};
+    std::atomic<size_t> next{SIZE_MAX / 2};
+    std::atomic<size_t> left{0};
     size_t round = 0;
-    size_t finished = 0;
+    size_t busy = 0;
     size_t helpers = 0;
 
     Pool() {
@@ -27,7 +29,13 @@ struct Pool {
     }
 
     void drain() {
-        for (size_t i = next.fetch_add(1); i < count; i = next.fetch_add(1)) (*job)(i);
+        for (size_t i = next.fetch_add(1); i < count; i = next.fetch_add(1)) {
+            (*job)(i);
+            if (left.fetch_sub(1) == 1) {
+                std::lock_guard<std::mutex> lock(state);
+                done.notify_all();
+            }
+        }
     }
 
     void serve() {
@@ -36,10 +44,11 @@ struct Pool {
         for (;;) {
             wake.wait(lock, [&] { return round != seen; });
             seen = round;
+            ++busy;
             lock.unlock();
             drain();
             lock.lock();
-            if (++finished == helpers) done.notify_all();
+            if (--busy == 0) done.notify_all();
         }
     }
 
@@ -50,17 +59,18 @@ struct Pool {
             return;
         }
         {
-            std::lock_guard<std::mutex> lock(state);
+            std::unique_lock<std::mutex> lock(state);
+            done.wait(lock, [&] { return busy == 0; });
             job = &work;
-            count = jobs;
+            count = left = jobs;
             next = 0;
-            finished = 0;
             ++round;
         }
         wake.notify_all();
         drain();
         std::unique_lock<std::mutex> lock(state);
-        done.wait(lock, [&] { return finished == helpers; });
+        done.wait(lock, [&] { return left == 0; });
+        next = SIZE_MAX / 2;
     }
 };
 

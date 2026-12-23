@@ -26,7 +26,7 @@ Sniffed sniff(const uint8_t* b, size_t n) {
     if (n >= 189 && b[0] == 0x47 && b[188] == 0x47 && (n < 377 || b[376] == 0x47)) return Sniffed::TransportStream;
     if (n >= 389 && b[4] == 0x47 && b[196] == 0x47 && b[388] == 0x47) return Sniffed::TransportStream;
     if (n >= 205 && b[0] == 0x47 && b[204] == 0x47) return Sniffed::TransportStream;
-    if (at(0, "fLaC") || at(0, "ID3")) return Sniffed::RawAudio;
+    if (at(0, "fLaC") || at(0, "ID3") || at(0, "TTA1")) return Sniffed::RawAudio;
     if (n >= 2 && b[0] == 0xFF && (b[1] & 0xE0) == 0xE0) return Sniffed::RawAudio;
     if (n >= 2 && b[0] == 0x0B && b[1] == 0x77) return Sniffed::RawAudio;
     return Sniffed::Unknown;
@@ -123,6 +123,7 @@ std::unique_ptr<Reader> Reader::open(const std::string& path, std::string* error
     size_t n = fread(head, 1, sizeof head, file);
     fclose(file);
     if (n >= 4 && memcmp(head, "DKIF", 4) == 0) return openIvf(path, error);
+    if (n >= 32 && memcmp(head, "wvpk", 4) == 0) return openWavpack(path, error);
     if (n >= 14 && memcmp(head, "\0\0\1\xBA", 4) == 0) return openProgramStream(path, error);
     if (n >= 16 && memcmp(head, "\x06\x0E\x2B\x34\x02\x05\x01\x01\x0D\x01\x02\x01\x01\x02", 14) == 0) return openMxf(path, error);
     if (n >= 400 && memcmp(head, "\x1F\x07\0", 3) == 0 && (head[3] & 0x7F) == 0x3F && head[80] >> 5 == 1 && head[240] >> 5 == 2) return openTape(path, error);

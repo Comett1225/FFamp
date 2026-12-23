@@ -439,6 +439,7 @@ std::unique_ptr<Reader> openRawAudio(const std::string& path, std::string* error
         const size_t have = size_t(std::min<uint64_t>(12, source.size() - at));
         auto starts = [&](const char* text) { return head && have >= strlen(text) && memcmp(head, text, strlen(text)) == 0; };
         if (starts("fLaC")) problem = flac(*reader, at);
+        else if (starts("TTA1")) problem = openTta(*reader, at);
         else if (starts("#!AMR-WB\n")) problem = amr(*reader, true);
         else if (starts("#!AMR\n")) problem = amr(*reader, false);
         else if (starts("#!AMR")) problem = "multichannel AMR files are not supported";

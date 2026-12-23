@@ -55,6 +55,7 @@ public:
 };
 
 void indexTrack(Track& track);
+const char* openTta(FileReader& reader, uint64_t at);
 
 struct MpegAudio {
     int version = 0;

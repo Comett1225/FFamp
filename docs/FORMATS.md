@@ -1,9 +1,50 @@
 # File formats: what opens, what does not
 
 Checked on a Mac with files made by FFmpeg 9.0.2, `ffamp probe`, `ffamp decode` and `ffamp adecode` against ffmpeg's own decode.
-"before" is AbsentMotion 5.6's FFamp; "now" is this version. Formats that already worked and still do are listed at the end.
+"before" is AbsentMotion 5.6's FFamp; "now" is this version. The rows come from about 170 samples, one line per sort of file.
 
-GAP_TABLE
+| What | before | now |
+|---|---|---|
+| FLV and F4V-style FLV: H.264, HEVC, AV1, VP9, VP8, Sorenson Spark; AAC, MP3, ADPCM, PCM, G.711, Opus, FLAC, AC-3 | refused, or noise | works |
+| FLV with VP6, Screen Video, Nellymoser or Speex | refused | opens and names the codec, no picture or no sound |
+| MPEG program streams: `.mpg`, `.vob`, MPEG-1/2 or H.264 with MP2, AC-3, DTS, LPCM, TrueHD | refused (with DTS: noise) | works |
+| MPEG-1/2 video in transport streams | no picture | works |
+| DTS, TrueHD and Blu-ray LPCM in `.ts` and `.m2ts` | no sound | works |
+| Opus in `.ts` | no sound | works |
+| MXF: XDCAM, D-10, DNxHD/HR, AVC-Intra, XAVC, ProRes, DV, DVCPRO HD, OP1a and OPAtom, PCM | refused (with DV: noise) | works |
+| MXF with JPEG 2000 | refused | opens and names the codec, no picture |
+| HuffYUV, FFVHUFF, HuffYUV MT | no picture | works |
+| CineForm (YUV, RGB, RGBA) | no picture | works |
+| CineForm RAW and 3D | no picture | no picture |
+| MagicYUV | no picture | works |
+| Raw DV: `.dv`, `.dif` | noise | works |
+| Bare `.h264`, `.hevc`, `.m1v`, `.m2v` | refused | works |
+| Bare `.dts` | noise | works |
+| Bare `.thd`, `.mlp` | refused | works |
+| Animated PNG | refused | works, with alpha |
+| `.au`, `.w64`, `.wv` (WavPack), `.tta` | refused | works |
+| JPEG 2000, JPEG-LS, Dirac/VC-2, SpeedHQ, DXV, R210, DPX, EXR, TIFF or Targa in MOV | no picture | no picture |
+| QuickTime Animation with a palette, QuickTime Graphics (smc), Apple Video (rpza), Sorenson Video 1 | no picture | no picture |
+| Microsoft RLE, Microsoft Video 1, ZMBV, LCL zlib, Snow, H.261, ASUS V1 in AVI | no picture | no picture |
+| AVIF, still or animated | no picture | no picture |
+| MP4 or MOV whose `moov` was never written | refused | refused |
+| Bare `.m4v` (MPEG-4), `.mjpeg`, `.obu`, `.latm`, `.sbc` | refused | refused |
+| GIF as video, `.y4m`, `.voc`, `.gxf`, `.nut`, `.rm`, `.wtv` | refused | refused |
+| `.swf` | noise | noise |
+
+Could not be tried, because the installed ffmpeg cannot make such files: VP6, Theora, Lagarith, Monkey's Audio (`.ape`), Musepack, Speex,
+animated WebP, v308, v408 and v410, bare VC-1. Hap and Hap Q Alpha have a decoder but no sample here either.
+
+Works, but not the same values as ffmpeg, before and now:
+
+- 12-bit HEVC and VP9 come out with 10 bits. HEVC stored as RGB is shown as if it were YCbCr. Lossless JPEG in AVI is wrong.
+- Motion JPEG 4:2:2 and 4:4:4 differ because of the range conversion (docs/CONVENTIONS.md).
+- DV and MPEG-1/2 decoded by VideoToolbox round differently (about 35 dB for DV, 45 to 68 dB for MPEG); FFamp's own decoders give 61 dB and more.
+
+Worked before and still works: MP4/MOV/3GP/M4A/M4B with H.264 (4:2:0, 4:2:2, 4:4:4, RGB, 10 bits), HEVC (4:2:0 to 4:4:4, 10 bits), AV1, VP9,
+ProRes, DNxHD/HR, QuickTime Animation 16, 24 and 32 bits, PNG, Motion JPEG, MPEG-4, H.263, ALAC, AMR, AAC, AC-3, E-AC-3; Matroska, WebM and
+`.mka`; AVI; WMV/ASF; H.264 and HEVC in `.ts`, `.mts` and `.m2ts`; bare AAC, AC-3, E-AC-3, MP2, MP3, FLAC; Ogg (Opus, Vorbis, FLAC); WAV, RF64,
+AIFF, AIFC and CAF.
 
 ## FLV (`src/flv_read.cpp`, format name `flv`)
 
@@ -120,3 +161,12 @@ GAP_TABLE
 
 - `.au` and `.snd`: PCM of 8 to 32 bits, 32 and 64-bit float, mu-law and A-law. `.w64`: every kind of sound
   the WAV reader takes, longer than 4 GB too.
+
+## WavPack, TTA and Opus in transport streams (`src/pack_read.cpp`, `src/ts_read.cpp`, format names `wv` and `tta`)
+
+- `.wv`: every block that makes sound is joined into the frame layout Matroska uses, so the decoder that was there for Matroska reads it.
+  Opening reads the 32 bytes in front of each block. Damaged stretches are skipped. DSD is refused.
+- `.tta`: opened from its frame table, also behind an ID3v2 tag. Encrypted files are refused by the decoder.
+- APEv2 and ID3v1 tags and the cover picture of both are read.
+- Opus in `.ts`: the control header in front of each packet is taken off and the channel layout comes from the descriptor. The trims in that
+  header are ignored, as ffmpeg does. More than 8 channels are left out.

@@ -371,6 +371,18 @@ def simple():
         make("si_%s.w64" % kind, *noise, "-c:a", "pcm_" + kind)
     make("si_six.w64", "-f", "lavfi", "-i", "anoisesrc=r=48000:d=1:a=0.4", "-ac", "6", "-c:a", "pcm_s24le")
     make("si_ms.w64", *noise, "-c:a", "adpcm_ms")
+    for kind in ("u8p", "s16p", "s32p", "fltp"):
+        make("si_%s.wv" % kind, *noise, "-metadata", "title=Noise", "-metadata", "artist=Nobody", "-c:a", "wavpack", "-sample_fmt", kind)
+    make("si_24.wv", *noise, "-c:a", "wavpack", "-sample_fmt", "s32p", "-bits_per_raw_sample", "24", "-compression_level", "3")
+    make("si_six.wv", "-f", "lavfi", "-i", "anoisesrc=r=48000:d=3:a=0.4", "-ac", "6", "-c:a", "wavpack")
+    make("si_mono.wv", "-f", "lavfi", "-i", "sine=r=96000:d=3", "-ac", "1", "-c:a", "wavpack")
+    for kind in ("u8", "s16"):
+        make("si_%s.tta" % kind, *noise, "-metadata", "title=Noise", "-metadata", "artist=Nobody", "-c:a", "tta", "-sample_fmt", kind)
+    make("si_24.tta", "-f", "lavfi", "-i", "anoisesrc=r=48000:d=3:a=0.4", "-ac", "6", "-c:a", "tta", "-sample_fmt", "s32", "-bits_per_raw_sample", "24")
+    picture = ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bf", "2"]
+    for count in (1, 2, 6):
+        make("si_opus%d.ts" % count, "-f", "lavfi", "-i", "anoisesrc=r=48000:d=3:a=0.3:c=pink", *picture, "-ac", str(count), "-c:a", "libopus", "-b:a", "96k")
+    make("si_opus_short.ts", "-f", "lavfi", "-i", "sine=r=48000:d=3", *picture, "-ac", "2", "-c:a", "libopus", "-b:a", "24k", "-frame_duration", "2.5")
 
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:

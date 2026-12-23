@@ -19,7 +19,7 @@ const uint64_t kLargestUnit = 64u << 20;
 const uint64_t kNowhere = ~uint64_t(0);
 const size_t kPacket = 188;
 
-enum class Flavor { Avc, Hevc, Mpeg, Adts, MpegAudio, Dolby, Dts, TrueHd, BluPcm, DvdPcm, Guess };
+enum class Flavor { Avc, Hevc, Mpeg, Adts, MpegAudio, Dolby, Dts, TrueHd, BluPcm, DvdPcm, Opus, Guess };
 
 struct Place {
     uint64_t file = kNowhere;
@@ -279,14 +279,11 @@ bool dolbyHeader(const uint8_t* h, AudioFrame& f) {
 }
 
 bool dtsHeader(const uint8_t* h, AudioFrame& f) {
-    static const int rates[16] = {0, 8000, 16000, 32000, 0, 0, 11025, 22050, 44100, 0, 0, 12000, 24000, 48000, 96000, 192000};
-    static const int counts[16] = {1, 2, 2, 2, 2, 3, 3, 4, 4, 5, 6, 6, 6, 7, 8, 8};
     f.codec = fourcc("dts ");
     f.strip = 0;
-    BitReader r{h, 12};
-    const uint32_t sync = r.bits(32);
-    if (sync == 0x64582025) {
-        r.skip(10);
+    if (be32(h) == 0x64582025) {
+        BitReader r{h, 12};
+        r.skip(42);
         const bool large = r.bit();
         r.skip(large ? 12 : 8);
         f.bytes = r.bits(large ? 20 : 16) + 1;
@@ -294,15 +291,15 @@ bool dtsHeader(const uint8_t* h, AudioFrame& f) {
         f.rate = 48000;
         return true;
     }
-    if (sync != 0x7FFE8001) return false;
-    r.skip(7);
-    f.samples = (r.bits(7) + 1) * 32;
-    f.bytes = r.bits(14) + 1;
-    const uint32_t mode = r.bits(6);
-    f.rate = rates[r.bits(4)];
-    r.skip(16);
-    f.channels = (mode < 16 ? counts[mode] : 2) + (r.bits(2) ? 1 : 0);
-    return f.bytes >= 96 && f.samples >= 192 && f.rate > 0;
+    uint8_t wide[16] = {};
+    memcpy(wide, h, 12);
+    DolbyFrame core;
+    if (!dtsFrame(wide, core)) return false;
+    f.samples = core.samples;
+    f.bytes = core.bytes;
+    f.rate = core.rate;
+    f.channels = core.channels;
+    return true;
 }
 
 bool trueHdHeader(const uint8_t* h, AudioFrame& f) {
@@ -320,6 +317,43 @@ bool trueHdHeader(const uint8_t* h, AudioFrame& f) {
         f.joins = true;
     }
     return f.bytes >= 10;
+}
+
+int opusHeader(const std::vector<uint8_t>& h, AudioFrame& f) {
+    if (h[0] != 0x7F || (h.size() > 1 && (h[1] & 0xE0) != 0xE0)) return -1;
+    size_t at = 2;
+    uint32_t size = 0;
+    do {
+        if (at >= h.size()) return h.size() < 256 ? 0 : -1;
+        size += h[at];
+    } while (h[at++] == 255);
+    if (!size) return -1;
+    at += (h[1] & 0x10 ? 2 : 0) + (h[1] & 8 ? 2 : 0);
+    if (h[1] & 4) {
+        if (at >= h.size()) return 0;
+        at += 1 + size_t(h[at]);
+    }
+    const size_t need = at + std::min<uint32_t>(size, 2);
+    if (h.size() < need) return 0;
+    f.codec = fourcc("Opus");
+    f.rate = 48000;
+    f.samples = opusSamples(h.data() + at, need - at);
+    f.strip = uint32_t(at);
+    f.bytes = f.strip + size;
+    return f.samples ? 1 : -1;
+}
+
+std::vector<uint8_t> opusConfig(int code) {
+    static const uint8_t streams[9] = {1, 1, 1, 2, 2, 3, 4, 4, 5}, coupled[9] = {1, 0, 1, 1, 2, 2, 2, 3, 3};
+    static const uint8_t places[8][8] = {{0}, {0, 1}, {0, 2, 1}, {0, 1, 2, 3}, {0, 4, 1, 2, 3}, {0, 4, 1, 2, 3, 5}, {0, 4, 1, 2, 3, 5, 6}, {0, 6, 1, 2, 3, 4, 5, 7}};
+    const int channels = code ? code : 2;
+    std::vector<uint8_t> out = {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, uint8_t(channels), 0, 0, 0x80, 0xBB, 0, 0, 0, 0, uint8_t(code > 2 || !code ? (code ? 1 : 255) : 0)};
+    if (out[18]) {
+        out.push_back(streams[code]);
+        out.push_back(coupled[code]);
+        out.insert(out.end(), places[channels - 1], places[channels - 1] + channels);
+    }
+    return out;
 }
 
 struct MpegPicture {
@@ -482,6 +516,7 @@ struct Stream {
         lead = Unit();
         pcmPlace = Place();
         needKey = true;
+        head.clear();
         have = 0;
         remaining = 0;
         anchored = false;
@@ -739,7 +774,7 @@ struct Stream {
         if (track.samples.empty()) {
             track.codec = frame.codec;
             track.sampleRate = frame.rate;
-            track.channels = frame.channels;
+            if (flavor != Flavor::Opus) track.channels = frame.channels;
             if (flavor == Flavor::Adts) {
                 track.configType = fourcc("ASC ");
                 track.config.assign(frame.config, frame.config + 2);
@@ -790,6 +825,30 @@ struct Stream {
         track.samples.push_back(s);
         where.push_back({frame.bytes, framePlace.skip});
         frameEnd = frameStart + frame.bytes;
+    }
+
+    void opus(const uint8_t* p, size_t n) {
+        for (size_t i = 0; i < n;) {
+            if (remaining) {
+                const size_t take = size_t(std::min<uint64_t>(remaining, n - i));
+                remaining -= take;
+                i += take;
+                if (!remaining) finishFrame();
+                continue;
+            }
+            if (head.empty()) frameStart = position + i;
+            head.push_back(p[i++]);
+            AudioFrame parsed;
+            const int known = opusHeader(head, parsed);
+            if (!known) continue;
+            const size_t taken = head.size();
+            head.clear();
+            if (known < 0) continue;
+            frame = parsed;
+            framePlace = locate(frameStart);
+            remaining = framePlace.file == kNowhere ? 0 : frame.bytes - taken;
+            if (!remaining && framePlace.file != kNowhere) finishFrame();
+        }
     }
 
     void audio(const uint8_t* p, size_t n) {
@@ -909,6 +968,7 @@ struct Stream {
         recent[recentAt] = {position, uint32_t(n), file, skip};
         recentAt = (recentAt + 1) % recent.size();
         if (video()) video(p, n);
+        else if (flavor == Flavor::Opus) opus(p, n);
         else audio(p, n);
         position += n;
     }
@@ -986,6 +1046,7 @@ public:
         if (flavor != Flavor::Avc && flavor != Flavor::Hevc) {
             size_t strip = 0;
             if (flavor == Flavor::Adts) strip = w.raw >= 2 && (scratch[1] & 1) ? 7 : 9;
+            if (flavor == Flavor::Opus && w.raw > s.size) strip = w.raw - s.size;
             if (w.raw < strip || w.raw - strip != s.size) return false;
             memcpy(out, scratch.data() + strip, s.size);
             return true;
@@ -1241,7 +1302,8 @@ protected:
             at += 5;
             if (extra > end - at) return;
             std::string language;
-            bool dolby = false, hevc = false, dts = false;
+            bool dolby = false, hevc = false, dts = false, opus = false;
+            int speakers = 2;
             for (size_t k = at; k + 2 <= at + extra;) {
                 uint8_t tag = d[k];
                 size_t length = d[k + 1];
@@ -1250,10 +1312,12 @@ protected:
                 if (tag == 0x0A && length >= 3) language.assign(d.begin() + long(k), d.begin() + long(k) + 3);
                 if (tag == 0x6A || tag == 0x7A) dolby = true;
                 if (tag == 0x7B) dts = true;
+                if (tag == 0x7F && length >= 2 && d[k] == 0x80) speakers = d[k + 1];
                 if (tag == 0x05 && length >= 4) {
                     std::string name(d.begin() + long(k), d.begin() + long(k) + 4);
                     if (name == "AC-3" || name == "EAC3") dolby = true;
                     if (name == "HEVC") hevc = true;
+                    if (name == "Opus") opus = true;
                     if (name == "DTS1" || name == "DTS2" || name == "DTS3") dts = true;
                 }
                 k += length;
@@ -1270,16 +1334,22 @@ protected:
             else if (type == 0x83 && disc) flavor = Flavor::TrueHd;
             else if (type == 0x82 || type == 0x85 || type == 0x86 || type == 0x8A || (type == 0x06 && dts)) flavor = Flavor::Dts;
             else if (type == 0x81 || type == 0x87 || type == 0x84 || (type == 0x06 && dolby)) flavor = Flavor::Dolby;
+            else if (type == 0x06 && opus) flavor = Flavor::Opus;
             else if (type == 0x06) flavor = Flavor::Guess;
             else known = false;
             bool present = false;
             for (auto& s : streams) if (s->pid == pid) present = true;
-            if (!known || present || streams.size() >= 64) continue;
+            if (!known || present || streams.size() >= 64 || (flavor == Flavor::Opus && speakers > 8)) continue;
             for (char& c : language) c = c >= 'a' && c <= 'z' ? c : c >= 'A' && c <= 'Z' ? char(c + 32) : '?';
             if (language.find('?') != std::string::npos) language.clear();
             Stream& made = *add(streams, flavor, pid);
             made.program = uint16_t(d[3] << 8 | d[4]);
             made.track.language = language;
+            if (flavor == Flavor::Opus) {
+                made.track.channels = speakers ? speakers : 2;
+                made.track.configType = fourcc("OpHd");
+                made.track.config = opusConfig(speakers);
+            }
             if (flavor == Flavor::TrueHd) {
                 made.only = 0x72;
                 made.track.id |= 0x720000;

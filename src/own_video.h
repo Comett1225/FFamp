@@ -85,6 +85,7 @@ std::unique_ptr<SoftDecoder> openPng(std::string* error);
 std::unique_ptr<SoftDecoder> openDnxhd(std::string* error);
 std::unique_ptr<SoftDecoder> openHap(const Track& track, std::string* error);
 std::unique_ptr<SoftDecoder> openUtVideo(const Track& track, std::string* error);
+std::unique_ptr<SoftDecoder> openMagicYuv();
 std::unique_ptr<SoftDecoder> openCineform(const Track& track);
 std::unique_ptr<SoftDecoder> openHuffyuv(const Track& track, std::string* error);
 std::unique_ptr<SoftDecoder> openFfv1(const Track& track, std::string* error);

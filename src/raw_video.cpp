@@ -54,6 +54,12 @@ bool utCodec(uint32_t c) {
     return false;
 }
 
+bool magicCodec(uint32_t c) {
+    static const char* const names[] = {"MAGY", "M8RG", "M8RA", "M8G0", "M8Y0", "M8Y2", "M8Y4", "M8YA", "M0RG", "M0RA", "M0R0", "M0G0", "M0Y0", "M0Y2", "M0Y4", "M2RG", "M2RA", "M4RG", "M4RA"};
+    for (const char* name : names) if (c == be32(reinterpret_cast<const uint8_t*>(name))) return true;
+    return false;
+}
+
 int bitmapBits(const Track& t) { return t.configType == fourcc("bmih") && t.config.size() >= 40 ? int(le16(t.config.data() + 14)) : t.bits; }
 
 struct RawDecoder : SoftDecoder {
@@ -278,6 +284,7 @@ const char* ownVideoName(uint32_t c) {
     if (c == fourcc("FLV1")) return "flv1";
     if ((c >> 8) == 0x486170) return "hap";
     if (utCodec(c)) return "utvideo";
+    if (magicCodec(c)) return "magicyuv";
     if (rawVideoCodec(c)) return "rawvideo";
     return nullptr;
 }
@@ -301,6 +308,7 @@ std::unique_ptr<SoftDecoder> openOwnVideo(const Track& track, std::string* error
     if (kind == "hap") return openHap(track, error);
     if (kind == "utvideo") return openUtVideo(track, error);
     if (kind == "huffyuv") return openHuffyuv(track, error);
+    if (kind == "magicyuv") return openMagicYuv();
     if (kind == "cineform") return openCineform(track);
     if (kind == "ffv1") return openFfv1(track, error);
     if (error) *error = "video codec not supported by this decoder";

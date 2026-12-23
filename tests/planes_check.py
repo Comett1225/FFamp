@@ -23,7 +23,7 @@ kind = numpy.dtype("<u2") if deep else numpy.uint8
 ours = numpy.frombuffer(subprocess.run([AMEDIA, "decode", path], capture_output=True, check=True).stdout, dtype=kind).reshape(-1, width * height + 2 * cw * ch)
 good = len(ours) > 0
 notes = []
-for plane, name in enumerate("yuv" if stepx else "y"):
+for plane, name in enumerate("gbr" if sys.argv[4:5] == ["rgb"] else "yuv" if stepx else "y"):
     raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", "extractplanes=" + name, "-f", "rawvideo", "-"], capture_output=True).stdout
     w, h = (width, height) if plane == 0 else (cw // stepx, ch // stepy)
     size = raw and len(raw) // (len(ours) * w * h)
@@ -32,10 +32,11 @@ for plane, name in enumerate("yuv" if stepx else "y"):
     mine = ours[:, start:start + (width * height if plane == 0 else cw * ch)].reshape(len(ours), height if plane == 0 else ch, -1).astype(int)
     if plane:
         mine = mine[:, ::stepy, ::stepx]
-    if size == 2:
+    wide = size == 2 and theirs.max() > 1023
+    if wide:
         mine = mine << 6
     gap = int(numpy.abs(mine - theirs).max())
     notes.append(f"{name} largest difference {gap}")
-    good = good and gap <= (63 if size == 2 else 0)
+    good = good and gap <= (63 if wide else 0)
 print(f"planes {os.path.basename(path)}: {len(ours)} frames, " + ", ".join(notes))
 sys.exit(0 if good else 1)

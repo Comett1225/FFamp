@@ -98,3 +98,10 @@ GAP_TABLE
 - H.264 and HEVC pictures are ordered by their picture order count (type 0). The frame rate comes from the stream's timing fields, or
   is 25 when it has none: such files hold no times.
 - HEVC pictures without time stamps in transport and program streams are now ordered the same way.
+
+## MagicYUV (`src/magicyuv_decode.cpp`, codecs `MAGY`, `M8..`, `M0..`, `M2..`, `M4..`, backend `magicyuv`)
+
+- In AVI and Matroska. Every picture format FFmpeg reads: 4:2:0, 4:2:2, 4:4:4, gray, RGB, with and without alpha, 8 to 14 bits, all three
+  predictors, interlaced, stored slices. Up to 10 bits bit for bit; 12 and 14 bits are rounded to 10. Every picture is a key frame.
+- Slices are decoded side by side, one job per slice.
+- FFmpeg only writes the 8-bit formats. The others were checked with crafted files of random bits, not with files of the real encoder.

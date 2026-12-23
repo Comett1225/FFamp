@@ -359,7 +359,8 @@ bool dvPcm(const uint8_t* frame, size_t size, uint8_t* out, size_t bytes) {
 }
 
 bool intraOnly(uint32_t codec) {
-    return codec == fourcc("jpeg") || (codec >> 16) == 0x6476 || rawVideoCodec(codec) || codec == fourcc("HFYU") || codec == fourcc("FFVH") || codec == fourcc("HYMT") || codec == fourcc("CFHD") || codec == fourcc("cfhd");
+    const char* own = ownVideoName(codec);
+    return (own && strcmp(own, "magicyuv") == 0) || codec == fourcc("jpeg") || (codec >> 16) == 0x6476 || rawVideoCodec(codec) || codec == fourcc("HFYU") || codec == fourcc("FFVH") || codec == fourcc("HYMT") || codec == fourcc("CFHD") || codec == fourcc("cfhd");
 }
 
 class AviReader : public FileReader {

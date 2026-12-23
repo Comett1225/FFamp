@@ -302,6 +302,36 @@ def plain():
     make("ra_loud.mlp", *sound(48000), "-c:a", "mlp", "-strict", "-2")
     make("ra_one.m1v", *video("352x288"), "-c:v", "mpeg1video", "-bf", "2", "-b:v", "2M")
 
+
+def magic():
+    for name, fmt, pred in (("420", "yuv420p", "left"), ("422", "yuv422p", "gradient"), ("444", "yuv444p", "median"), ("rgb", "gbrp", "gradient"), ("rgb_left", "gbrp", "left"), ("gray", "gray", "median")):
+        make("mg_%s.avi" % name, *video("638x354", "25", "0.4"), "-c:v", "magicyuv", "-pix_fmt", fmt, "-pred", pred, "-slices", "4")
+    make("mg_420.mkv", *video("640x352", "25", "0.4"), "-c:v", "magicyuv", "-pix_fmt", "yuv420p", "-pred", "median")
+    make("mg_hd.avi", *video("1920x1080", "25", "0.2"), "-vf", "noise=alls=20", "-c:v", "magicyuv", "-pix_fmt", "yuv420p", "-pred", "median")
+    veil = "format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='mod(X*3+Y,256)'"
+    make("mg_rgba.avi", *video("640x352", "25", "0.4"), "-vf", veil, "-c:v", "magicyuv", "-pix_fmt", "gbrap", "-pred", "median")
+    make("mg_yuva.avi", *video("640x352", "25", "0.4"), "-vf", veil + ",format=yuva444p", "-c:v", "magicyuv", "-pix_fmt", "yuva444p")
+    noise = random.Random(5)
+    kinds = ((0x65, 8, 3, 0, 0), (0x69, 8, 3, 1, 1), (0x6A, 8, 4, 0, 0), (0x6B, 8, 1, 0, 0), (0x6C, 10, 3, 1, 0), (0x76, 10, 3, 0, 0), (0x6D, 10, 3, 0, 0), (0x6E, 10, 4, 0, 0),
+             (0x6F, 12, 3, 0, 0), (0x71, 14, 3, 0, 0), (0x73, 10, 1, 0, 0), (0x7B, 10, 3, 1, 1))
+    for code, bits, planes, sx, sy in kinds:
+        frames = []
+        for field in (0, 2, 0):
+            width, height, tall = 160, 96, 40
+            parts = [(p, i) for p in range(planes) for i in range(3)]
+            body, places = b"", []
+            for p, i in parts:
+                small = p in (1, 2)
+                w, h = width >> (sx if small else 0), min(tall, height - i * tall) >> (sy if small else 0)
+                places.append(len(body))
+                body += bytes([noise.randrange(2), noise.randrange(1, 4)]) + noise.randbytes((w * h * bits + 7) // 8)
+            table = bytes([planes]) + bytes(len(parts)) + (b"".join(b"%c%c" % (128 | bits, 255) for _ in range((1 << bits) // 256))) * planes
+            first = 32 + 4 + 4 * len(parts) + len(table) - 4
+            header = 32
+            shift = 32 + 4 * len(parts) + 4 + len(table) - header
+            frames.append(b"MAGY" + struct.pack("<I", header) + bytes([7, code, 0, 2, field, 0, 0, 0]) + struct.pack("<4I", width, height, width, tall) + b"\0\0\0\0" + b"".join(struct.pack("<I", at + shift) for at in places) + table + body)
+        avi("mg_x%02x.avi" % code, b"MAGY", 160, 96, 24, b"", frames)
+
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:
     globals()[group]()

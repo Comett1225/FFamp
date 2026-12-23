@@ -1,5 +1,8 @@
 #include "own_video.h"
 #include "read_common.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <numeric>
 
 namespace absent {

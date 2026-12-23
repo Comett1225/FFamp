@@ -21,3 +21,4 @@ for f in hf_rgba_left.avi hf_rgba_plane.avi hf_yuva420p.mkv hf_yuva444p.mkv hf_y
 for f in hf_422_median.avi hf_420_tall_median.mkv hf_rgba_plane.avi hf_mt_yuv.avi; do check "random frames of $f equal the straight decode" python3 comparex.py selfseek $HF/$f 12 3; done
 check "frame times of HuffYUV in AVI follow ffprobe's" python3 avi_check.py times $HF/hf_422_median.avi
 for f in hf_422_median.avi hf_420_tall_median.mkv hf_rgba_plane.avi hf_context.avi hf_mt_yuv.avi hf_old_19.avi hf_gbrp16le.mkv; do check "damaged copies of $f decode or fail cleanly" python3 comparex.py fuzz $HF/$f $HF_FUZZ 7; done
+for f in $HF/hf_422_left.avi $HF/hf_gbrap.mkv $HF/hf_yuva422p10le.mkv $HF/hf_yuv411p.mkv $HF/hf_rgba_left.avi $HF/hf_old_24.avi; do check "codec, pixel format and layout of $(basename $f)" python3 probe_check.py compare $f $LOOSE; done

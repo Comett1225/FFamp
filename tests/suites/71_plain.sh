@@ -11,3 +11,4 @@ for f in ra_loud.thd ra_loud96.thd ra_loud.mlp; do check "sound of $f bit-exact"
 check "ra_loud.thd names its six channels" sh -c "$A probe $PL/ra_loud.thd | grep -q '48000 Hz 6 ch'"
 check "sound of ra_core.dts" python3 audio.py against $PL/ra_core.dts 120 0 0
 for f in ra_avc.h264 ra_hevc.hevc ra_two.m2v ra_loud.thd; do check "damaged copies of $f decode or fail cleanly" python3 comparex.py fuzz $PL/$f 8 7; done
+for f in $PL/ra_core.dts $PL/ra_loud.thd $PL/ra_avc.h264; do check "codec, pixel format and layout of $(basename $f)" python3 probe_check.py compare $f $LOOSE; done

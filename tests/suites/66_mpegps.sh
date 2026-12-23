@@ -48,3 +48,4 @@ check "times never fall back across the join" python3 -c "import subprocess,sys;
 check "a cut-off VOB decodes up to the cut" python3 comparex.py selfseek $PS/ps_cut.vob 8 3 --software
 check "damaged files never crash the reader" python3 fuzz.py $O/ps_fuzz.bin $PS_FUZZ $PS/ps_low.vob $PS/ps_lpcm24.vob $PS/ps_h264.mpg $PS/bd_lpcm51.m2ts $PS/bd_truehd.m2ts $PS/ts_mpeg1.ts
 for f in ps_low.vob ps_vcd.mpg bd_truehd.m2ts; do check "damaged copies of $f decode or fail cleanly" python3 comparex.py fuzz $PS/$f $PS_FUZZ 7 --software; done
+for f in $PS/ps_mpeg2.mpg $PS/ps_dts.vob $PS/ts_dts.ts $PS/ps_two_sounds.vob; do check "codec, pixel format and layout of $(basename $f)" python3 probe_check.py compare $f $LOOSE; done

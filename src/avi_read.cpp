@@ -2,6 +2,7 @@
 #include "read_common.h"
 #include "readers.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <numeric>
 

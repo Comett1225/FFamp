@@ -3,6 +3,8 @@
 #include "read_common.h"
 #include "vlc.h"
 #include <array>
+#include <cmath>
+#include <cstdlib>
 
 namespace absent {
 

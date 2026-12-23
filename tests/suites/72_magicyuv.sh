@@ -11,3 +11,4 @@ check "alpha of mg_x6e.avi" python3 planes_check.py $MG/mg_x6e.avi 0 0 alpha 102
 for f in rgba yuva; do check "alpha of mg_$f.avi" python3 planes_check.py $MG/mg_$f.avi 0 0 alpha 255; done
 check "random frames of mg_420.avi equal the straight decode" python3 comparex.py selfseek $MG/mg_420.avi 12 3
 for f in mg_420.avi mg_rgba.avi mg_x6c.avi; do check "damaged copies of $f decode or fail cleanly" python3 comparex.py fuzz $MG/$f 12 7; done
+for f in $MG/mg_420.avi $MG/mg_rgba.avi $MG/mg_x6c.avi $MG/mg_x73.avi; do check "codec, pixel format and layout of $(basename $f)" python3 probe_check.py compare $f $LOOSE; done

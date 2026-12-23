@@ -14,3 +14,4 @@ check "alpha of cf_4444.mov" python3 planes_check.py $CF/cf_4444.mov 0 0 alpha 4
 for f in cf_422.mov cf_4444.mov; do check "random frames of $f equal the straight decode" python3 comparex.py selfseek $CF/$f 12 3; done
 check "frame times of CineForm in AVI follow ffprobe's" python3 avi_check.py times $CF/cf_422.avi
 for f in cf_small.mov cf_4444.mov cf_fields.mov; do check "damaged copies of $f decode or fail cleanly" python3 comparex.py fuzz $CF/$f $CF_FUZZ 7; done
+for f in $CF/cf_422.mov $CF/cf_444.mov $CF/cf_4444.mov $CF/cf_422.avi; do check "codec, pixel format and layout of $(basename $f)" python3 probe_check.py compare $f $LOOSE; done

@@ -260,6 +260,59 @@ void applyVideoInfo(const VideoInfo& info, Look& look) {
     look.pixels = pixelName(info.chroma, info.bitDepth, look.rangeKnown && look.full);
 }
 
+std::string deepName(std::string name, int depth) { return depth > 8 ? name + std::to_string(depth) + "le" : name; }
+
+std::string huffyuvPixels(const Track& t) {
+    const std::vector<uint8_t>& c = t.config;
+    const size_t at = t.configType == fourcc("bmih") && c.size() >= 40 ? 40 : 0;
+    const int coded = at ? int(le16(c.data() + 14)) : 0;
+    if (c.size() >= at + 4 && c[at + 3] && !((coded & 7) && coded != 12)) {
+        const int depth = (c[at + 1] >> 4) + 1, x = c[at + 1] & 3, y = c[at + 1] >> 2 & 3;
+        const bool yuv = c[at + 2] & 1, alpha = c[at + 2] & 4;
+        if (!(c[at + 2] & 3)) return deepName("gray", depth);
+        if (!yuv) return deepName(alpha ? "gbrap" : "gbrp", depth);
+        static const char* const names[3][3] = {{"444p", "440p", ""}, {"422p", "420p", ""}, {"411p", "", "410p"}};
+        if (x > 2 || y > 2 || !*names[x][y]) return "";
+        return deepName(std::string(alpha ? "yuva" : "yuv") + names[x][y], depth);
+    }
+    const int bits = c.size() >= at + 4 && c[at + 1] ? c[at + 1] : coded & ~7;
+    return bits == 12 ? "yuv420p" : bits == 16 ? "yuv422p" : bits == 24 ? "bgr0" : bits == 32 ? "bgra" : "";
+}
+
+std::string magicPixels(uint8_t format) {
+    static const struct { uint8_t format; const char* name; int depth; } known[] = {{0x65, "gbrp", 8}, {0x66, "gbrap", 8}, {0x67, "yuv444p", 8}, {0x68, "yuv422p", 8},
+        {0x69, "yuv420p", 8}, {0x6A, "yuva444p", 8}, {0x6B, "gray", 8}, {0x6C, "yuv422p", 10}, {0x76, "yuv444p", 10}, {0x6D, "gbrp", 10}, {0x6E, "gbrap", 10},
+        {0x6F, "gbrp", 12}, {0x70, "gbrap", 12}, {0x71, "gbrp", 14}, {0x72, "gbrap", 14}, {0x73, "gray", 10}, {0x7B, "yuv420p", 10}};
+    for (const auto& k : known) if (k.format == format) return deepName(k.name, k.depth);
+    return "";
+}
+
+std::string cineformPixels(const std::vector<uint8_t>& packet) {
+    for (size_t at = 0; at + 4 <= std::min<size_t>(packet.size(), 512); at += 4) {
+        const int tag = int(be16(packet.data() + at)), value = int(be16(packet.data() + at + 2));
+        if (tag == 84 || tag == 0x10000 - 84) return value == 1 ? "yuv422p10le" : value == 3 ? "gbrp12le" : value == 4 ? "gbrap12le" : "";
+    }
+    return "";
+}
+
+std::string dnxPixels(const std::vector<uint8_t>& packet) {
+    if (packet.size() < 48 || packet[44] & 0x40) return "";
+    return pixelName(2, packet[33] >> 5 == 3 ? 12 : packet[33] >> 5 == 2 ? 10 : 8, false);
+}
+
+std::string pngPixels(const std::vector<uint8_t>& packet, bool alpha) {
+    if (packet.size() < 26 + 26) return "";
+    const int depth = packet[26 + 24], kind = packet[26 + 25];
+    const char* name = kind == 0 ? depth == 16 ? "gray16be" : "gray" : kind == 2 ? depth == 16 ? "rgb48be" : "rgb24" : kind == 3 ? alpha ? "rgba" : "pal8" : kind == 4 ? depth == 16 ? "ya16be" : "ya8" : depth == 16 ? "rgba64be" : "rgba";
+    return name;
+}
+
+int mpegChroma(const std::vector<uint8_t>& stream) {
+    for (size_t at = 0; at + 6 <= stream.size(); ++at)
+        if (!stream[at] && !stream[at + 1] && stream[at + 2] == 1 && stream[at + 3] == 0xB5 && stream[at + 4] >> 4 == 1) return stream[at + 5] >> 1 & 3;
+    return 0;
+}
+
 Look lookOf(Reader& reader, const Track& t) {
     Look look;
     if (t.color.known) {
@@ -341,7 +394,7 @@ Look lookOf(Reader& reader, const Track& t) {
         look.pixels = t.alpha ? "yuva420p" : "yuv420p";
         std::vector<uint8_t> packet = firstPacket(reader, t);
         if (!packet.empty()) look.profile = std::to_string((packet[0] >> 1) & 7);
-    } else if ((c >> 16) == 0x6170) {
+    } else if ((c >> 16) == 0x6170 && c != fourcc("apng")) {
         look.codec = "prores";
         look.profile = c == fourcc("apco") ? "Proxy" : c == fourcc("apcs") ? "LT" : c == fourcc("apcn") ? "Standard" : c == fourcc("apch") ? "HQ" : c == fourcc("ap4h") ? "4444" : c == fourcc("ap4x") ? "XQ" : "";
         bool four = c == fourcc("ap4h") || c == fourcc("ap4x");
@@ -383,14 +436,23 @@ Look lookOf(Reader& reader, const Track& t) {
         }
     } else if (c == fourcc("mp1v") || c == fourcc("mp2v") || c == fourcc("h263")) {
         look.codec = c == fourcc("mp1v") ? "mpeg1video" : c == fourcc("mp2v") ? "mpeg2video" : "h263";
-        look.pixels = "yuv420p";
+        const int chroma = c != fourcc("mp2v") ? 0 : std::max(mpegChroma(t.config), mpegChroma(firstPacket(reader, t)));
+        look.pixels = chroma ? pixelName(chroma, 8, false) : "yuv420p";
         look.rangeKnown = look.rangeKnown || c != fourcc("h263");
     } else if (const char* own = ownVideoName(c)) {
         look.codec = own;
         if (c == fourcc("FFVH")) look.codec = "ffvhuff";
         else if (c == fourcc("HYMT")) look.codec = "hymt";
         else if (c == fourcc("CFHD") || c == fourcc("cfhd")) look.codec = "cfhd";
-        else if (c == fourcc("v210")) look.pixels = "yuv422p10le";
+        if (look.codec == "huffyuv" || look.codec == "ffvhuff" || look.codec == "hymt") look.pixels = huffyuvPixels(t);
+        else if (look.codec == "cfhd") look.pixels = cineformPixels(firstPacket(reader, t));
+        else if (look.codec == "apng") look.pixels = pngPixels(firstPacket(reader, t), t.alpha);
+        else if (look.codec == "dnxhd") look.pixels = dnxPixels(firstPacket(reader, t));
+        else if (look.codec == "flv1") look.pixels = "yuv420p";
+        else if (look.codec == "magicyuv") {
+            const std::vector<uint8_t> packet = firstPacket(reader, t);
+            look.pixels = packet.size() > 9 ? magicPixels(packet[9]) : "";
+        } else if (c == fourcc("v210")) look.pixels = "yuv422p10le";
         else if (c == fourcc("Hap1") || c == fourcc("HapY")) look.pixels = "rgb0";
         else if (c == fourcc("Hap5") || c == fourcc("HapM")) look.pixels = "rgba";
         else if (c == fourcc("HapA")) look.pixels = "gray";
@@ -456,12 +518,13 @@ Look lookOf(Reader& reader, const Track& t) {
         look.sampleFormat = c == fourcc("ima4") || c == 0x6D730011 || (c == 0x6D730002 && t.channels > 2) ? "s16p" : "s16";
     } else if (c == fourcc("wvpk")) {
         look.codec = "wavpack";
-        look.sampleFormat = t.bits > 16 ? "s32p" : "s16p";
+        look.sampleFormat = t.floating ? "fltp" : t.bits > 16 ? "s32p" : "s16p";
     } else if (c == fourcc("dts ")) {
         look.codec = "dts";
         look.sampleFormat = "fltp";
     } else if (c == fourcc("mlpa")) {
-        look.codec = "truehd";
+        const std::vector<uint8_t> packet = firstPacket(reader, t);
+        look.codec = packet.size() > 7 && packet[7] == 0xBB ? "mlp" : "truehd";
         look.sampleFormat = "s32";
     } else if (c == fourcc("swfa") || c == fourcc("NELL")) {
         look.codec = c == fourcc("swfa") ? "adpcm_swf" : "nellymoser";

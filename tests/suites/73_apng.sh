@@ -9,3 +9,4 @@ for f in rgba mix; do check "random frames of ap_$f.apng equal the straight deco
 for f in rgba rgb mix; do check "frame times of ap_$f.apng follow ffprobe's" python3 avi_check.py times $AP/ap_$f.apng; done
 check "a still PNG is not a video" sh -c "! $A probe $AP/ap_still.png 2>/dev/null"
 for f in rgba pal mix; do check "damaged copies of ap_$f.apng decode or fail cleanly" python3 comparex.py fuzz $AP/ap_$f.apng 12 7; done
+for f in $AP/ap_rgba.apng $AP/ap_rgb.apng $AP/ap_deep.apng; do check "codec, pixel format and layout of $(basename $f)" python3 probe_check.py compare $f $LOOSE; done

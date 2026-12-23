@@ -13,6 +13,7 @@ APPLE_JUDGES=" ../build/avcheck ../build/audiocheck av_opens av_frames apple_fra
 F="$FFMPEG -nostdin -hide_banner -v error -y"
 case "$SYSTEM" in Darwin) FF_AAC=aac_at FF_H264="h264_videotoolbox -realtime 0 -profile:v high" ;; Windows) FF_AAC=aac_mf FF_H264=h264_mf ;; *) FF_AAC=aac FF_H264="libx264 -preset veryfast -profile:v high" ;; esac
 failed=0
+LOOSE="profile channel_layout bit_rate duration start_time nb_frames time_base sample_fmt avg_frame_rate r_frame_rate color_range color_space nb_streams"
 
 have_ffmpeg() { [ -z "${NOFFMPEG:-}" ] && command -v "$FFMPEG" > /dev/null; }
 

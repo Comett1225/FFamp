@@ -14,3 +14,4 @@ for f in mx_long mx_xdcam mx_d10 mx_dv; do check "track starts of $f.mxf follow 
 for f in mx_long mx_intra mx_xdcam mx_h264 mx_d10 mx_dnx mx_prores mx_dv mx_atom_sound; do check "sound of $f.mxf bit-exact" python3 audio.py against $MX/$f.mxf 200 0 0; done
 check "JPEG 2000 in MXF is named, not decoded" sh -c "$A probe $MX/mx_jp2.mxf | grep -q 'video mjp2 320x240'"
 for f in mx_long mx_h264 mx_dnx; do check "damaged copies of $f.mxf decode or fail cleanly" python3 comparex.py fuzz $MX/$f.mxf $MX_FUZZ 7; done
+for f in $MX/mx_dnx.mxf $MX/mx_dnxhr.mxf $MX/mx_long.mxf $MX/mx_d10.mxf $MX/mx_avci_i.mxf $MX/mx_dvhd.mxf $MX/mx_atom_sound.mxf; do check "codec, pixel format and layout of $(basename $f)" python3 probe_check.py compare $f $LOOSE; done

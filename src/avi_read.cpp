@@ -77,6 +77,7 @@ const uint32_t kPacketFrames = 4096;
 const uint64_t kLargestChunk = 256u << 20;
 const size_t kMostChunks = 1u << 26;
 const size_t kHead = 256;
+const size_t kTapeFront = 80 * 6 + 80 * 16 * 3 + 8;
 
 struct Chunk {
     uint64_t at = 0;
@@ -788,13 +789,15 @@ public:
         std::vector<uint8_t> frame;
         for (size_t i = 0; i < s.chunks.size(); ++i) {
             const Chunk& c = s.chunks[i];
-            if (!c.size || !source.load(c.at, c.size, frame, kLargestChunk)) continue;
+            if (!c.size) continue;
+            const bool front = c.size >= 80 * 150 * 10 && source.load(c.at, kTapeFront, frame, kTapeFront) && frame[kTapeFront - 5] == 0x50;
+            if (!front && !source.load(c.at, c.size, frame, kLargestChunk)) continue;
             if (!dv.track.height) {
                 dv.track.width = 720;
                 dv.track.height = frame.size() > 3 && (frame[3] & 0x80) ? 576 : 480;
             }
             DvSound sound;
-            if (!dvSound(frame.data(), frame.size(), sound) || (t.sampleRate && sound.rate != t.sampleRate)) continue;
+            if (!dvSound(frame.data(), c.size, sound) || (t.sampleRate && sound.rate != t.sampleRate)) continue;
             if (!t.sampleRate) {
                 t.codec = fourcc("lpcm");
                 t.sampleRate = sound.rate;

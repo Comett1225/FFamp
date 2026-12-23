@@ -16,8 +16,10 @@
 #ifdef __APPLE__
 #include <CoreVideo/CoreVideo.h>
 #endif
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <thread>
@@ -1590,6 +1592,44 @@ bool vc1BeforeAnchor() {
     return true;
 }
 
+bool av1DamagedDrain() {
+    if (!openDav1d(8, nullptr)) return true;
+    auto reader = Reader::open(fixtures + "/readers/av1_opus.webm");
+    const Track* track = reader ? reader->first(Kind::Video) : nullptr;
+    if (!track || track->samples.size() < 20) return false;
+    std::vector<std::vector<uint8_t>> packets(track->samples.size());
+    for (uint32_t i = 0; i < packets.size(); ++i) {
+        packets[i].resize(track->samples[i].size);
+        if (!reader->read(*track, i, packets[i].data())) return false;
+    }
+    for (size_t k = 8; k < packets[3].size(); k += 7) packets[3][k] ^= 0x55;
+    std::atomic<int> rounds{0};
+    std::atomic<bool> right{true};
+    std::thread worker([&] {
+        for (; rounds < 20; ++rounds) {
+            auto decoder = openDav1d(8, nullptr);
+            size_t shown = 0;
+            for (size_t i = 0; i < packets.size(); ++i) {
+                decoder->decode(packets[i].data(), packets[i].size(), int64_t(i), [&](const absent::Picture&) { ++shown; });
+                if (i % 5 == 4) decoder->drain([&](const absent::Picture&) { ++shown; });
+            }
+            if (shown + 1 != packets.size() || decoder->drainKeepsState()) right = false;
+            decoder->reset();
+            if (!decoder->drainKeepsState()) right = false;
+        }
+    });
+    for (int waited = 0; rounds < 20; ++waited) {
+        if (waited > 1000) {
+            printf("the decoder stopped answering in round %d\n", rounds.load());
+            fflush(stdout);
+            std::_Exit(1);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    worker.join();
+    return right;
+}
+
 struct PacketList : Reader {
     std::vector<Track> list;
     std::vector<std::vector<uint8_t>> packets;
@@ -2659,7 +2699,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"flac-rate", flacRate}, {"lace-bounds", laceBounds}, {"vorbis-modes", vorbisModes}, {"sps-limits", spsLimits}, {"tag-flags", tagFlags},
     {"pcm-checked", pcmChecked}, {"after-finish", afterFinish}, {"pcm-trim", pcmTrim}, {"long-file", longFile}, {"stream-flags", streamFlags},
     {"late-trim", lateTrim}, {"empty-sample", emptySample}, {"wide-clock", wideClock}, {"avi-repeated-index", aviRepeatedIndex}, {"track-seconds", trackSeconds},
-    {"first-sync", firstSync}, {"key-near", keyNear}, {"open-keys", openKeys}, {"shared-indexes", sharedIndexes},
+    {"first-sync", firstSync}, {"key-near", keyNear}, {"open-keys", openKeys}, {"shared-indexes", sharedIndexes}, {"av1-damaged-drain", av1DamagedDrain},
 #ifdef __APPLE__
     {"scaler-labels", scalerLabels},
 #endif

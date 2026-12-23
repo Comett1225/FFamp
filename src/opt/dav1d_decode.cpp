@@ -15,12 +15,17 @@ struct Dav1dDecoder : SoftDecoder {
     Dav1dContext* context = nullptr;
     std::vector<uint8_t> grey;
     int greyBits = 0;
+    bool troubled = false;
 
     ~Dav1dDecoder() override {
         if (context) dav1d_close(&context);
     }
     const char* name() const override { return "dav1d"; }
-    void reset() override { dav1d_flush(context); }
+    bool drainKeepsState() const override { return !troubled; }
+    void reset() override {
+        dav1d_flush(context);
+        troubled = false;
+    }
 
     void show(const Dav1dPicture& shown, const PictureSink& sink) {
         Picture p;
@@ -63,7 +68,7 @@ struct Dav1dDecoder : SoftDecoder {
     }
 
     bool drain(const PictureSink& sink) override {
-        for (int empty = 0; empty < 2;) {
+        for (int empty = 0, bad = 0; empty < 2 && bad < 64;) {
             Dav1dPicture shown;
             memset(&shown, 0, sizeof shown);
             const int got = dav1d_get_picture(context, &shown);
@@ -71,12 +76,16 @@ struct Dav1dDecoder : SoftDecoder {
                 ++empty;
                 continue;
             }
-            if (got < 0) return false;
+            if (got < 0) {
+                troubled = true;
+                ++bad;
+                continue;
+            }
             empty = 1;
             show(shown, sink);
             dav1d_picture_unref(&shown);
         }
-        return true;
+        return !troubled;
     }
 
     bool decode(const uint8_t* bytes, size_t size, int64_t stamp, const PictureSink& sink) override {
@@ -107,6 +116,7 @@ struct Dav1dDecoder : SoftDecoder {
             if (!data.sz) break;
         }
         if (data.sz) dav1d_data_unref(&data);
+        if (!ok) troubled = true;
         return ok;
     }
 };

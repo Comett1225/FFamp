@@ -627,17 +627,15 @@ struct VideoDecoder::Impl {
         arrived.wait(hold, [&] { return halted || (ready.count(pts) && ready.count(later)) || (jobs.empty() && !busy); });
         if (halted || (ready.count(pts) && ready.count(later))) return;
         hold.unlock();
-        if (soft->drainKeepsState()) {
-            soft->drain([&](const Picture& p) { store(p); });
-            return;
-        }
-        for (int extra = 0; extra < 16 && !halted && next != kNone && next < track->samples.size(); ++extra) {
+        for (int extra = soft->drainKeepsState() ? 16 : 0; extra < 16 && !halted && next != kNone && next < track->samples.size(); ++extra) {
             feedSoft(next++, false);
             if (has(pts) && has(later)) return;
         }
         soft->drain([&](const Picture& p) { store(p); });
-        soft->reset();
-        next = kNone;
+        if (!soft->drainKeepsState()) {
+            soft->reset();
+            next = kNone;
+        }
     }
 
     CVPixelBufferRef surfaceFor(const Picture& p) {

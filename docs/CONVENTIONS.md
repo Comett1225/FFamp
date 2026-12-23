@@ -730,6 +730,10 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   from it, a six-picture trial at open, H.264 falling back to `h264_ffamp`. `encoders()` lists them only when a cached probe encode
   works; WSL's d3d12 driver loses HEVC after two P pictures, so there only `h264_vaapi` is listed. Details and numbers in
   `docs/VAAPI_ENCODE.md`.
+- dav1d (1.5.4) can stop answering for good when it is drained after a damaged picture and then gets more packets without a flush: its
+  order of frames in flight (`task_thread.first`) no longer matches the order they came in, and a task that waits for an earlier picture
+  is not looked at again. So `Dav1dDecoder` remembers an error, empties the decoder past it, and `drainKeepsState()` says no until the
+  next `reset()`: after such a drain the next picture starts again at its key frame. Undamaged streams go on without a flush, as before.
 - Software paths: FFamp's own H.264 decoder (below), libde265 (monochrome HEVC comes out as 4:2:0 with neutral chroma, as dav1d's
   monochrome AV1), FFamp's own AAC decoder (`src/aac_*.cpp`: LC, HE-AAC, HE-AAC v2) and
   AC-3/E-AC-3 decoder, opencore-amr (AMR-NB, AMR-WB), mpg123 (MP1, MP2, MP3 on every desktop system: Media Foundation's MP3 decoder

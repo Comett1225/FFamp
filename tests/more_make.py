@@ -276,6 +276,18 @@ def mxf():
                 whole[at + 3] = 12
         craft("mx_avci_%s_bare.mxf" % name, bytes(whole))
 
+
+def tape():
+    noise = ["-f", "lavfi", "-i", "anoisesrc=r=48000:d=3:a=0.3", "-ac", "2"]
+    make("dv_pal.dv", *video("720x576"), *noise, "-c:v", "dvvideo", "-pix_fmt", "yuv420p")
+    make("dv_ntsc.dv", *video("720x480", "30000/1001"), *noise, "-c:v", "dvvideo", "-pix_fmt", "yuv411p")
+    make("dv_50.dv", *video("720x480", "30000/1001"), *noise, "-c:v", "dvvideo", "-pix_fmt", "yuv422p")
+    make("dv_1080.dv", *video("1280x1080", "30000/1001", "0.5"), *noise, "-c:v", "dvvideo", "-pix_fmt", "yuv422p", "-shortest")
+    make("dv_720.dv", *video("960x720", "60000/1001", "0.5"), "-c:v", "dvvideo", "-pix_fmt", "yuv422p")
+    make("dv_mute.dv", *video("720x576"), "-c:v", "dvvideo", "-pix_fmt", "yuv420p")
+    pal = data("dv_pal.dv")
+    craft("dv_quiet.dv", b"".join(pal[i * 144000:(i + 1) * 144000].replace(b"\x50", b"\x51") if 20 <= i < 30 else pal[i * 144000:(i + 1) * 144000] for i in range(75)))
+
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:
     globals()[group]()

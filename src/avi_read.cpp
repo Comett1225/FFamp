@@ -77,7 +77,7 @@ const uint32_t kPacketFrames = 4096;
 const uint64_t kLargestChunk = 256u << 20;
 const size_t kMostChunks = 1u << 26;
 const size_t kHead = 256;
-const size_t kTapeFront = 80 * 6 + 80 * 16 * 3 + 8;
+const uint32_t kTapeHead = 17000;
 
 struct Chunk {
     uint64_t at = 0;
@@ -319,11 +319,11 @@ struct DvSound {
     uint32_t frames = 0;
 };
 
-bool dvSound(const uint8_t* frame, size_t size, DvSound& out) {
+bool dvSound(const uint8_t* frame, size_t have, size_t size, DvSound& out) {
     static const int rates[3] = {48000, 44100, 32000};
     static const int fewest[2][3] = {{1580, 1452, 1053}, {1896, 1742, 1264}};
     if (size < 80 * 150 * 10) return false;
-    const uint8_t* pack = dvSoundPack(frame, size);
+    const uint8_t* pack = dvSoundPack(frame, have);
     if (!pack) return false;
     const int freq = (pack[4] >> 3) & 7, quant = pack[4] & 7;
     if (freq > 2 || quant > 1) return false;
@@ -356,7 +356,7 @@ bool dvPcm(const uint8_t* frame, size_t size, uint8_t* out, size_t bytes) {
         {7, 43, 79, 33, 69, 105, 23, 59, 95}, {13, 49, 85, 3, 39, 75, 29, 65, 101}, {19, 55, 91, 9, 45, 81, 35, 71, 107}, {25, 61, 97, 15, 51, 87, 5, 41, 77},
         {31, 67, 103, 21, 57, 93, 11, 47, 83}};
     DvSound sound;
-    if (!dvSound(frame, size, sound) || bytes != size_t(sound.frames) * 4) return false;
+    if (!dvSound(frame, size, size, sound) || bytes != size_t(sound.frames) * 4) return false;
     memset(out, 0, bytes);
     const bool wide = frame[3] & 0x80;
     const int segments = wide ? 12 : 10, stride = wide ? 108 : 90, half = segments / 2;
@@ -777,6 +777,43 @@ public:
         }
     }
 
+    bool tapeFile() {
+        const uint8_t* p = source.view(0, 480);
+        if (!p) return false;
+        const int kind = p[451] & 0x1F;
+        bool pal = p[3] & 0x80;
+        const uint32_t times = kind == 0x14 ? 4 : kind == 0x04 || kind == 0x18 ? 2 : 1;
+        if (!pal && (p[451] & 0x20)) {
+            const uint8_t* next = source.view(144000, 4);
+            pal = next && next[0] == 0x1F && next[1] == 7;
+        }
+        Stream s;
+        s.video = s.tape = true;
+        s.track.id = 1;
+        s.track.kind = Kind::Video;
+        s.track.width = kind == 0x14 ? (pal ? 1440 : 1280) : kind == 0x18 ? 960 : 720;
+        s.track.height = kind == 0x14 ? 1080 : kind == 0x18 ? 720 : pal ? 576 : 480;
+        s.handler = kind == 0x14 || kind == 0x18 ? fourcc("DVHD") : kind == 0x04 ? fourcc("DV50") : fourcc("DVSD");
+        s.scale = pal ? 1 : 1001;
+        s.rate = (pal ? 25 : 30000) * (kind == 0x18 ? 2 : 1);
+        const uint32_t size = (pal ? 144000 : 120000) * times;
+        for (uint64_t at = 0; at + size <= source.size(); at += size) keep(s, at, size);
+        streams.push_back(std::move(s));
+        return !streams[0].chunks.empty();
+    }
+
+    void finish() {
+        if (!streams.empty() && streams[0].tape) tapeSound();
+        for (Stream& s : streams) {
+            if (s.video) picture(s);
+            else if (s.audio && !s.tape) sound(s);
+            if (s.track.samples.empty() || !s.track.timescale) continue;
+            if (s.audio && s.rate && !s.tape) s.track.delay = int64_t(uint64_t(s.start) * s.scale * s.track.timescale / s.rate);
+            indexTrack(s.track);
+            list.push_back(s.track);
+        }
+    }
+
     void tapeSound() {
         Stream& dv = streams[0];
         Stream s;
@@ -789,15 +826,15 @@ public:
         std::vector<uint8_t> frame;
         for (size_t i = 0; i < s.chunks.size(); ++i) {
             const Chunk& c = s.chunks[i];
-            if (!c.size) continue;
-            const bool front = c.size >= 80 * 150 * 10 && source.load(c.at, kTapeFront, frame, kTapeFront) && frame[kTapeFront - 5] == 0x50;
-            if (!front && !source.load(c.at, c.size, frame, kLargestChunk)) continue;
+            if (!c.size || !source.load(c.at, std::min(c.size, kTapeHead), frame, kLargestChunk)) continue;
             if (!dv.track.height) {
                 dv.track.width = 720;
                 dv.track.height = frame.size() > 3 && (frame[3] & 0x80) ? 576 : 480;
             }
             DvSound sound;
-            if (!dvSound(frame.data(), c.size, sound) || (t.sampleRate && sound.rate != t.sampleRate)) continue;
+            if (frame.size() > 451 && (frame[451] & 0x1F) == 0x18 && !(frame[1] & 0x0C)) continue;
+            if (!dvSound(frame.data(), frame.size(), c.size, sound) && (!source.load(c.at, c.size, frame, kLargestChunk) || !dvSound(frame.data(), frame.size(), c.size, sound))) continue;
+            if (t.sampleRate && sound.rate != t.sampleRate) continue;
             if (!t.sampleRate) {
                 t.codec = fourcc("lpcm");
                 t.sampleRate = sound.rate;
@@ -805,6 +842,8 @@ public:
                 t.bits = 16;
                 t.timescale = uint32_t(sound.rate);
             }
+            const int64_t due = dv.rate ? int64_t(double(i) * dv.scale / dv.rate * sound.rate) : time;
+            if (std::abs(due - time) >= int64_t(sound.frames)) time = std::max(due, time);
             Sample sample;
             sample.offset = i;
             sample.size = sound.frames * 4;
@@ -1294,18 +1333,21 @@ std::unique_ptr<Reader> openAvi(const std::string& path, std::string* error) {
         reader->indexed = true;
         reader->rest();
     }
-    if (!reader->streams.empty() && reader->streams[0].tape) reader->tapeSound();
-    for (Stream& s : reader->streams) {
-        if (s.video) reader->picture(s);
-        else if (s.audio && !s.tape) reader->sound(s);
-        if (s.track.samples.empty() || !s.track.timescale) continue;
-        if (s.audio && s.rate && !s.tape) s.track.delay = int64_t(uint64_t(s.start) * s.scale * s.track.timescale / s.rate);
-        indexTrack(s.track);
-        reader->list.push_back(s.track);
-    }
+    reader->finish();
     if (reader->list.empty()) return fail("no supported picture or sound streams in this AVI file");
     return reader;
 }
 
+std::unique_ptr<Reader> openTape(const std::string& path, std::string* error) {
+    auto reader = std::make_unique<AviReader>();
+    const bool there = reader->source.open(path);
+    if (!there || !reader->tapeFile()) {
+        if (error) *error = there ? "no whole picture in this DV file" : "cannot open file";
+        return nullptr;
+    }
+    reader->name = "dv";
+    reader->finish();
+    return reader;
+}
 
 }

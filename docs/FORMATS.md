@@ -81,3 +81,12 @@ GAP_TABLE
 - Not used: material package edits, offsets and origins (every element plays from its first picture), timecode, encrypted essence, the
   bytes that may stand in front of the header (run-in), and pictures spread over several files (OPAtom keeps sound in separate files).
 - DVCPRO HD, which macOS refuses, now uses FFamp's own DV decoder on Apple devices too, also in MOV and AVI.
+
+## Raw DV (`src/avi_read.cpp`, format name `dv`)
+
+- `.dv` and `.dif`: DV, DVCPRO, DVCPRO 50 and DVCPRO HD pictures one after the other, as tape capture programs write them. The reader
+  is the one for type 1 AVI files, whose picture and sound are packed the same way.
+- The first stereo pair is the sound track (16 bits, or 12 bits widened to 16). The second pair of 4-channel tapes is left out.
+  Pictures without sound leave a silent gap, so the rest stays in place; FFmpeg's plain decode closes such gaps.
+- Opening looks at the first 17 KB of each picture, for its sound packs, no longer at the whole picture; type 1 AVI files gain the same.
+  2.1 GB opened in 0.06 s.

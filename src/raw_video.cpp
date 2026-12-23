@@ -276,6 +276,7 @@ const char* ownVideoName(uint32_t c) {
     if (c == fourcc("AVdn") || c == fourcc("AVdh")) return "dnxhd";
     if (c == fourcc("rle ")) return "qtrle";
     if (c == fourcc("png ")) return "png";
+    if (c == fourcc("apng")) return "apng";
     if (c == fourcc("v210")) return "v210";
     if (c == fourcc("FFV1")) return "ffv1";
     if (c == fourcc("HFYU") || c == fourcc("FFVH") || c == fourcc("HYMT")) return "huffyuv";
@@ -308,6 +309,7 @@ std::unique_ptr<SoftDecoder> openOwnVideo(const Track& track, std::string* error
     if (kind == "hap") return openHap(track, error);
     if (kind == "utvideo") return openUtVideo(track, error);
     if (kind == "huffyuv") return openHuffyuv(track, error);
+    if (kind == "apng") return openApngVideo(track);
     if (kind == "magicyuv") return openMagicYuv();
     if (kind == "cineform") return openCineform(track);
     if (kind == "ffv1") return openFfv1(track, error);

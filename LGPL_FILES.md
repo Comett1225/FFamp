@@ -70,6 +70,7 @@ Boost Software License 1.0 and `src/hap_decode.cpp` DXT block formulas under the
 - `src/dts_tables.cpp`
 - `src/truehd_decode.cpp`
 - `src/wavpack_decode.cpp`
+- `src/apng.cpp`
 - `src/avi_read.cpp`
 - `src/cinepak_decode.cpp`
 - `src/flash_audio.cpp`

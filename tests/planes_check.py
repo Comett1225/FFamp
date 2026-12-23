@@ -12,7 +12,7 @@ found = dict(zip(words[0::2], words[1::2]))
 width, height = map(int, found["size"].split("x"))
 if sys.argv[4:5] == ["alpha"]:
     ours = numpy.frombuffer(subprocess.run([AMEDIA, "decode", path, "--bgra"], capture_output=True, check=True).stdout, dtype=numpy.uint8)[3::4].astype(int)
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", "extractplanes=a", "-f", "rawvideo", "-"], capture_output=True).stdout
+    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", "extractplanes=a", "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True).stdout
     theirs = numpy.frombuffer(raw, dtype=numpy.uint8).astype(int) if len(raw) == len(ours) else numpy.frombuffer(raw, dtype="<u2").astype(int) / int(sys.argv[5]) * 255
     gap = float(numpy.abs(ours - theirs).max()) if len(ours) == len(theirs) else 999.0
     print(f"alpha {os.path.basename(path)}: {len(ours)} values from {int(theirs.min())} to {int(theirs.max())}, largest difference {gap:.2f}")
@@ -24,7 +24,7 @@ ours = numpy.frombuffer(subprocess.run([AMEDIA, "decode", path], capture_output=
 good = len(ours) > 0
 notes = []
 for plane, name in enumerate("gbr" if sys.argv[4:5] == ["rgb"] else "yuv" if stepx else "y"):
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", "extractplanes=" + name, "-f", "rawvideo", "-"], capture_output=True).stdout
+    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", "extractplanes=" + name, "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True).stdout
     w, h = (width, height) if plane == 0 else (cw // stepx, ch // stepy)
     size = raw and len(raw) // (len(ours) * w * h)
     theirs = numpy.frombuffer(raw, dtype="<u2" if size == 2 else numpy.uint8).reshape(-1, h, w).astype(int)

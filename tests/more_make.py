@@ -3,6 +3,7 @@ import random
 import struct
 import subprocess
 import sys
+import zlib
 
 FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
 OUT = sys.argv[1]
@@ -331,6 +332,35 @@ def magic():
             shift = 32 + 4 * len(parts) + 4 + len(table) - header
             frames.append(b"MAGY" + struct.pack("<I", header) + bytes([7, code, 0, 2, field, 0, 0, 0]) + struct.pack("<4I", width, height, width, tall) + b"\0\0\0\0" + b"".join(struct.pack("<I", at + shift) for at in places) + table + body)
         avi("mg_x%02x.avi" % code, b"MAGY", 160, 96, 24, b"", frames)
+
+
+def apng():
+    clear = "format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lt(hypot(X-160-60*sin(T*3),Y-120),50),255,if(lt(X,40),128,0))'"
+    make("ap_rgba.apng", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2", "-vf", clear, "-c:v", "apng", "-plays", "0")
+    make("ap_rgb.apng", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30000/1001:duration=1", "-c:v", "apng", "-pix_fmt", "rgb24")
+    make("ap_pal.apng", "-f", "lavfi", "-i", "smptebars=size=320x240:rate=25:duration=1", "-vf", "drawbox=x='mod(t*200\\,280)':y=100:w=30:h=30:color=red:t=fill,format=pal8", "-c:v", "apng", "-pix_fmt", "pal8")
+    make("ap_gray.apng", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25:duration=1", "-c:v", "apng", "-pix_fmt", "gray")
+    make("ap_deep.apng", *video("160x120", "25", "0.4"), "-c:v", "apng", "-pix_fmt", "rgb48be")
+    make("ap_still.png", *video("160x120", "1", "1"), "-c:v", "png", "-pix_fmt", "rgb24")
+    noise = random.Random(9)
+    chunk = lambda kind, body: struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    for name, hidden in (("mix", False), ("hidden", True)):
+        out, seq = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 96, 64, 8, 6, 0, 0, 0)) + chunk(b"acTL", struct.pack(">2I", 40, 0)), 0
+        if hidden:
+            out += chunk(b"IDAT", zlib.compress(bytes(64 * (96 * 4 + 1))))
+        for i in range(40):
+            w, h = (96, 64) if i in (0, 20) else (noise.randrange(1, 97), noise.randrange(1, 65))
+            x, y = noise.randrange(97 - w), noise.randrange(65 - h)
+            out += chunk(b"fcTL", struct.pack(">5I2H2B", seq, w, h, x, y, noise.choice((1, 2, 5)), 25, noise.choice((0, 1)) if i == 0 else noise.randrange(3), 0 if i in (0, 20) else noise.randrange(2)))
+            seq += 1
+            colour = noise.randbytes(3)
+            rows = b"".join(b"\0" + b"".join(colour + bytes([noise.choice((0, 255, 90, 200))]) for _ in range(w)) for _ in range(h))
+            packed = zlib.compress(rows)
+            half = len(packed) // 2
+            for part in (packed[:half], packed[half:]):
+                out += chunk(b"IDAT", part) if i == 0 and not hidden else chunk(b"fdAT", struct.pack(">I", seq) + part)
+                seq += i > 0 or hidden
+        craft("ap_%s.apng" % name, out + chunk(b"IEND", b""))
 
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:

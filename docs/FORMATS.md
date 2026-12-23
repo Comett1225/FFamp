@@ -105,3 +105,13 @@ GAP_TABLE
   predictors, interlaced, stored slices. Up to 10 bits bit for bit; 12 and 14 bits are rounded to 10. Every picture is a key frame.
 - Slices are decoded side by side, one job per slice.
 - FFmpeg only writes the 8-bit formats. The others were checked with crafted files of random bits, not with files of the real encoder.
+
+## Animated PNG (`src/apng.cpp`, format name `apng`, codec `apng`)
+
+- A `.png` or `.apng` file with an animation in it opens as a video track, with alpha when the pictures have it. A PNG without one is
+  not opened, as before.
+- Each sample is a whole PNG file of the changed rectangle behind the 26 bytes of its frame control; the decoder lays it over the
+  picture before. Places, blending and all three ways of disposal are followed.
+- Only pictures that cover everything are key frames, often just the first, so a jump decodes from there.
+- The still picture for old viewers is left out when it is not part of the animation. The loop count is ignored: the file plays once.
+- 16 bits per colour are cut to 8.

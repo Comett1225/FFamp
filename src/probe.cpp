@@ -390,7 +390,6 @@ Look lookOf(Reader& reader, const Track& t) {
         if (c == fourcc("FFVH")) look.codec = "ffvhuff";
         else if (c == fourcc("HYMT")) look.codec = "hymt";
         else if (c == fourcc("CFHD") || c == fourcc("cfhd")) look.codec = "cfhd";
-        else if (strcmp(ownVideoName(c), "magicyuv") == 0) look.codec = "magicyuv";
         else if (c == fourcc("v210")) look.pixels = "yuv422p10le";
         else if (c == fourcc("Hap1") || c == fourcc("HapY")) look.pixels = "rgb0";
         else if (c == fourcc("Hap5") || c == fourcc("HapM")) look.pixels = "rgba";

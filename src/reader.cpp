@@ -139,6 +139,7 @@ std::unique_ptr<Reader> Reader::open(const std::string& path, std::string* error
         case Sniffed::Caf: return openCaf(path, error);
         case Sniffed::Unknown: break;
     }
+    if (auto reader = openPlainVideo(path)) return reader;
     if (auto reader = openShared(path, nullptr, openRawAudio)) return reader;
     if (error) *error = "file format not recognised";
     return nullptr;

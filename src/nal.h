@@ -81,6 +81,17 @@ VideoInfo videoInfo(uint32_t configType, const std::vector<uint8_t>& config);
 bool sliceOrder(const uint8_t* nal, size_t size, const VideoInfo& sps, int64_t& lsb);
 std::vector<uint32_t> countedOrder(const std::vector<int64_t>& counts, const std::vector<bool>& fresh, int orderBits);
 
+struct HevcFields {
+    bool usable = false;
+    bool separate = false;
+    bool outputFlag = false;
+    int extraBits = 0;
+    int countBits = 4;
+};
+
+void hevcPps(const uint8_t* nal, size_t size, HevcFields& f);
+int64_t hevcCount(const uint8_t* nal, size_t size, const HevcFields& f);
+
 using NalList = std::vector<std::vector<uint8_t>>;
 std::vector<uint8_t> buildAvcConfig(const NalList& sps, const NalList& pps);
 std::vector<uint8_t> buildHevcConfig(const NalList& vps, const NalList& sps, const NalList& pps);

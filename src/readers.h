@@ -9,6 +9,7 @@ std::unique_ptr<Reader> openMatroska(const std::string& path, std::string* error
 std::unique_ptr<Reader> openOgg(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openWave(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openRawAudio(const std::string& path, std::string* error);
+std::unique_ptr<Reader> openPlainVideo(const std::string& path);
 std::unique_ptr<Reader> openTransportStream(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openIvf(const std::string& path, std::string* error);
 std::unique_ptr<Reader> openAvi(const std::string& path, std::string* error);
@@ -48,6 +49,7 @@ struct DolbyFrame {
 bool dolbyFrame(const uint8_t* header, DolbyFrame& out);
 uint32_t dtsFrameSamples(const uint8_t* p, size_t have);
 bool dtsFrame(const uint8_t* header, DolbyFrame& out);
+int mlpChannels(const uint8_t* major);
 uint32_t mlpUnitSamples(const uint8_t* p, size_t have, size_t size, int rate);
 uint32_t amrFrameBytes(bool wide, uint8_t first);
 std::vector<uint8_t> mpeg4Descriptor(const uint8_t* headers, size_t size);

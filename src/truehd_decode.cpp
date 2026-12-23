@@ -715,6 +715,13 @@ bool firstMajor(const uint8_t* p, size_t n, Major& m) {
 
 }
 
+int mlpChannels(const uint8_t* major) {
+    const uint32_t info = uint32_t(major[4]) << 24 | uint32_t(major[5]) << 16 | uint32_t(major[6]) << 8 | major[7];
+    if (major[3] == 0xBB) return std::popcount(kMlpLayout[info & 31]);
+    const int whole = thdChannels(int(info & 0x1FFF));
+    return whole ? whole : thdChannels(int(info >> 15 & 31));
+}
+
 uint32_t mlpUnitSamples(const uint8_t* p, size_t have, size_t size, int rate) {
     if (have < 2 || rate <= 0) return 0;
     const size_t length = size_t((p[0] << 8 | p[1]) & 0xfff) * 2;

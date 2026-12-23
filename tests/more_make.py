@@ -288,6 +288,20 @@ def tape():
     pal = data("dv_pal.dv")
     craft("dv_quiet.dv", b"".join(pal[i * 144000:(i + 1) * 144000].replace(b"\x50", b"\x51") if 20 <= i < 30 else pal[i * 144000:(i + 1) * 144000] for i in range(75)))
 
+
+def plain():
+    make("ra_avc.h264", *video("640x352"), *X264)
+    make("ra_avc_film.h264", *video("640x352", "24000/1001"), *X264, "-x264-params", "open-gop=1:bframes=5:b-pyramid=2:b-adapt=0:aud=1")
+    make("ra_avc_tff.h264", *video("720x576"), *X264, "-x264-params", "tff=1")
+    make("ra_hevc.hevc", *video("640x352", "24000/1001"), "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=4:b-pyramid=1:open-gop=1:keyint=24", "-pix_fmt", "yuv420p")
+    make("ra_hevc10.hevc", *video("640x352", "50", "1"), "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=3", "-pix_fmt", "yuv420p10le")
+    make("ra_two.m2v", *video("720x576"), "-c:v", "mpeg2video", "-bf", "2", "-b:v", "6M")
+    make("ra_core.dts", *sound(48000), "-ac", "6", "-c:a", "dca", "-strict", "-2")
+    make("ra_loud.thd", *sound(48000), "-ac", "6", "-c:a", "truehd", "-strict", "-2")
+    make("ra_loud96.thd", *sound(96000), "-c:a", "truehd", "-strict", "-2")
+    make("ra_loud.mlp", *sound(48000), "-c:a", "mlp", "-strict", "-2")
+    make("ra_one.m1v", *video("352x288"), "-c:v", "mpeg1video", "-bf", "2", "-b:v", "2M")
+
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:
     globals()[group]()

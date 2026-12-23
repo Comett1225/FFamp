@@ -90,3 +90,11 @@ GAP_TABLE
   Pictures without sound leave a silent gap, so the rest stays in place; FFmpeg's plain decode closes such gaps.
 - Opening looks at the first 17 KB of each picture, for its sound packs, no longer at the whole picture; type 1 AVI files gain the same.
   2.1 GB opened in 0.06 s.
+
+## Streams without a container (`src/ts_read.cpp`, format names `h264`, `hevc`, `mpegvideo`, `dts`, `truehd`)
+
+- `.h264`, `.264`, `.hevc`, `.265`, `.m2v`, `.m1v`, `.dts`, `.thd`, `.mlp`: read as one stream of a program stream, so everything said
+  there holds, also that opening reads the file once.
+- H.264 and HEVC pictures are ordered by their picture order count (type 0). The frame rate comes from the stream's timing fields, or
+  is 25 when it has none: such files hold no times.
+- HEVC pictures without time stamps in transport and program streams are now ordered the same way.

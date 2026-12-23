@@ -429,6 +429,7 @@ struct Stream {
     Unit lead;
     NalList vps, sps, pps;
     VideoInfo info;
+    HevcFields order;
     bool started = false;
     bool needKey = false;
 
@@ -558,7 +559,7 @@ struct Stream {
         track.samples.push_back(s);
         pictures.push_back(shown);
         pictures.back().stamped = u.stamped;
-        if (flavor == Flavor::Avc) pictures.back().temporal = u.count;
+        if (flavor != Flavor::Mpeg) pictures.back().temporal = u.count;
         where.push_back({uint32_t(raw), u.place.skip});
     }
 
@@ -655,8 +656,14 @@ struct Stream {
             if (type == 33) {
                 keep(sps);
                 if (!info.valid) info = parseHevcSps(head.data(), head.size());
+                order.countBits = info.orderBits;
+                order.separate = info.separatePlanes;
             }
-            if (type == 34) keep(pps);
+            if (type == 34) {
+                if (pps.empty()) hevcPps(head.data(), head.size(), order);
+                keep(pps);
+            }
+            if (first && order.usable && info.valid) count = int(hevcCount(head.data(), head.size(), order));
         }
         uint64_t added = dropped ? 0 : 4 + size;
         if (picture) {
@@ -1025,6 +1032,8 @@ public:
             }
         }
         if (!known) return fail("not an MPEG transport stream");
+        reading.file = file;
+        reading.shape = shape;
         shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, [&] {
             shared = std::make_shared<TsIndex>();
             shared->shape = shape;
@@ -1032,7 +1041,6 @@ public:
             return shared;
         }));
         if (shared->list.empty()) return fail("no supported streams in the transport stream");
-        reading.file = file;
         reading.shape = shared->shape;
         return true;
     }
@@ -1312,7 +1320,7 @@ protected:
         std::vector<uint32_t> shown;
         shown.reserve(n);
         size_t held = n;
-        if (s.flavor == Flavor::Avc) shown = counted(s);
+        if (s.flavor != Flavor::Mpeg) shown = counted(s);
         else for (size_t i = 0; i < n; ++i) {
             if (pictures[i].type == 3) {
                 shown.push_back(uint32_t(i));
@@ -1322,7 +1330,7 @@ protected:
             held = i;
         }
         if (held < n) shown.push_back(uint32_t(held));
-        const int64_t field = s.flavor == Flavor::Avc ? usual * 6 : 90000 * 6 * s.shape.up / std::max<int64_t>(s.shape.down, 1);
+        const int64_t field = s.flavor != Flavor::Mpeg ? usual * 6 : 90000 * 6 * s.shape.up / std::max<int64_t>(s.shape.down, 1);
         size_t first = 0;
         while (first < n && !pictures[shown[first]].stamped) ++first;
         int64_t fine = first < n ? samples[shown[first]].pts * 12 : 0;
@@ -1366,7 +1374,7 @@ protected:
             }
             const size_t bare = size_t(std::count_if(s.pictures.begin(), s.pictures.end(), [](const MpegPicture& p) { return !p.stamped; }));
             const bool ordered = std::none_of(s.pictures.begin(), s.pictures.end(), [](const MpegPicture& p) { return p.temporal < 0; });
-            if (bare && s.flavor == Flavor::Avc && ordered) time(s, usual);
+            if (bare && ordered) time(s, usual);
             else
             for (size_t i = 0; i < samples.size(); ++i) {
                 int64_t step = i + 1 < samples.size() ? samples[i + 1].dts - samples[i].dts : 0;
@@ -1390,12 +1398,63 @@ protected:
         shared->list.push_back(std::move(track));
         shared->places.push_back(std::move(s.where));
         shared->flavors.push_back(s.flavor);
+        Track& kept = shared->list.back();
+        std::vector<uint8_t> unit(kept.samples[0].size);
+        if (s.flavor == Flavor::TrueHd && unit.size() >= 28 && read(kept, 0, unit.data())) kept.channels = std::clamp(mlpChannels(unit.data() + 4), 1, 8);
     }
 };
 
 class PsReader : public TsReader {
 public:
-    const char* format() const override { return "mpeg"; }
+    const char* label = "mpeg";
+    const char* format() const override { return label; }
+
+    bool plain(const std::string& path) {
+        if (!source.open(path)) return false;
+        const uint64_t size = source.size();
+        const uint8_t* h = source.view(0, size_t(std::min<uint64_t>(size, 400)));
+        Flavor flavor = Flavor::Mpeg;
+        if (!h || size < 16) return false;
+        const bool started = !h[0] && !h[1] && (h[2] == 1 || (!h[2] && h[3] == 1));
+        if (be32(h) == 0x7FFE8001u) flavor = Flavor::Dts;
+        else if ((be32(h + 4) & 0xFFFFFFFEu) == 0xF8726FBAu) flavor = Flavor::TrueHd;
+        else if (!started || !pictureFlavor(h, size_t(std::min<uint64_t>(size, 400)), flavor)) return false;
+        label = flavor == Flavor::Mpeg ? "mpegvideo" : flavor == Flavor::Avc ? "h264" : flavor == Flavor::Hevc ? "hevc" : flavor == Flavor::Dts ? "dts" : "truehd";
+        std::vector<std::unique_ptr<Stream>> streams;
+        Clocks clocks;
+        Stream* stream = add(streams, flavor, 0xE0);
+        stream->joined = true;
+        stamp(*stream, 0, 0, streams, clocks);
+        for (uint64_t at = 0; at < size;) {
+            const size_t count = size_t(std::min<uint64_t>(size - at, 1 << 20));
+            const uint8_t* data = source.view(at, count);
+            if (!data) break;
+            runs[0xE0].push_back({at, at, uint32_t(count)});
+            stream->feed(data, count, at, 0, true);
+            at += count;
+        }
+        stream->finish();
+        const VideoInfo info = stream->info;
+        settle(*stream, 0);
+        if (list.empty()) return false;
+        if (flavor != Flavor::Avc && flavor != Flavor::Hevc) return true;
+        Track& t = list[0];
+        const uint64_t ticks = uint64_t(info.ticks) * (flavor == Flavor::Avc ? 2 : 1);
+        const bool stated = ticks && ticks < 0x7FFFFFFF && info.timeScale / ticks < 1000 && info.timeScale >= ticks;
+        t.timescale = stated ? info.timeScale : 25;
+        const int64_t step = stated ? int64_t(ticks) : 1;
+        int64_t late = 0;
+        std::vector<int64_t> rank(t.samples.size(), 0);
+        for (size_t i = 0; i < t.order.size(); ++i) rank[t.order[i]] = int64_t(i);
+        for (size_t i = 0; i < rank.size(); ++i) late = std::max(late, int64_t(i) - rank[i]);
+        for (size_t i = 0; i < rank.size(); ++i) {
+            t.samples[i].pts = rank[i] * step;
+            t.samples[i].dts = (int64_t(i) - late) * step;
+            t.samples[i].duration = uint32_t(step);
+        }
+        t.mediaStart = t.delay = 0;
+        return true;
+    }
 
     bool open(const std::string& path, std::string* error) {
         auto fail = [&](const char* text) {
@@ -1608,6 +1667,12 @@ private:
 std::unique_ptr<Reader> openProgramStream(const std::string& path, std::string* error) {
     auto reader = std::make_unique<PsReader>();
     if (!reader->open(path, error)) return nullptr;
+    return reader;
+}
+
+std::unique_ptr<Reader> openPlainVideo(const std::string& path) {
+    auto reader = std::make_unique<PsReader>();
+    if (!reader->plain(path)) return nullptr;
     return reader;
 }
 

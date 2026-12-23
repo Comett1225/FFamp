@@ -169,14 +169,6 @@ OrderFields orderFields(const std::vector<uint8_t>& set) {
     return f;
 }
 
-struct HevcFields {
-    bool usable = false;
-    bool separate = false;
-    bool outputFlag = false;
-    int extraBits = 0;
-    int countBits = 4;
-};
-
 bool dropped(const uint8_t* nal, size_t size, bool hevc) {
     if (hevc) {
         const int type = (nal[0] >> 1) & 63;
@@ -184,33 +176,6 @@ bool dropped(const uint8_t* nal, size_t size, bool hevc) {
     }
     const int type = nal[0] & 31;
     return type == 9 || type == 12;
-}
-
-void hevcPps(const uint8_t* nal, size_t size, HevcFields& f) {
-    if (size < 3) return;
-    std::vector<uint8_t> plain = unescape(nal + 2, std::min<size_t>(size - 2, 16));
-    BitReader r{plain.data(), plain.size()};
-    r.ue();
-    r.ue();
-    r.skip(1);
-    f.outputFlag = r.bit();
-    f.extraBits = int(r.bits(3));
-    f.usable = r.ok;
-}
-
-int64_t hevcCount(const uint8_t* nal, size_t size, const HevcFields& f) {
-    const int type = (nal[0] >> 1) & 63;
-    std::vector<uint8_t> plain = unescape(nal + 2, std::min<size_t>(size - 2, 48));
-    BitReader r{plain.data(), plain.size()};
-    if (!r.bit()) return -1;
-    if (type >= 16 && type <= 23) r.skip(1);
-    r.ue();
-    r.skip(size_t(f.extraBits));
-    r.ue();
-    if (f.outputFlag) r.skip(1);
-    if (f.separate) r.skip(2);
-    const uint32_t low = type == 19 || type == 20 ? 0 : r.bits(f.countBits);
-    return r.ok ? int64_t(low) : -1;
 }
 
 template <class F>

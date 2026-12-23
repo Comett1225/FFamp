@@ -98,6 +98,11 @@ MPEG-2), VA-API on Linux (H.264, HEVC, VP9, AV1), MediaCodec on Android. On Wind
 on mid-stream or gives no picture for goes to the software decoder, which keeps it to the end. `VideoDecoder::backend()` names the
 decoder in use (`mediafoundation-gpu`, `mediafoundation`, `vaapi`, `h264`, `libde265`, ...).
 
+`VideoDecoder::interrupt(true)` may be called from any thread while another one is inside `frame()`: the running call ends within one
+packet and returns an empty frame, and every later call returns an empty frame at once until `interrupt(false)`. The frame is not
+taken for a damaged one, and the decoder goes on normally afterwards. A caller that closes a clip or moves the playhead during a long
+jump calls it before it waits for its decoder thread. `run()` is not interrupted.
+
 On Android the app asks MediaCodec first and hands FFamp only what MediaCodec has no decoder for. `AudioDecoder` then opens FFamp's
 own FLAC, ALAC, AC-3/E-AC-3 and AAC decoders (besides the WMA, DTS, TrueHD, WavPack, TTA, ADPCM and PCM ones every system has), and
 `android::SoftVideo` gives I420 pictures in presentation order from FFamp's own H.264 (every profile: 10-bit, 4:2:2, 4:4:4), ProRes,

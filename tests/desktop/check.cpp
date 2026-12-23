@@ -15,8 +15,8 @@ using namespace absent;
 using cli::specOf;
 
 std::atomic<int> packetsRead{0}, packetsDecoded{0};
-int deadAfter = -1;
-int pause = 0;
+std::atomic<int> deadAfter{-1};
+std::atomic<int> pause{0};
 
 struct PretendGpu : SoftDecoder {
     std::unique_ptr<SoftDecoder> inner;
@@ -132,6 +132,29 @@ bool bounded(const std::string& fixture) {
     return ok && reader->most <= 40;
 }
 
+bool interrupted(const std::string& fixture) {
+    auto reader = open(fixture, -1);
+    if (!reader) return false;
+    Track& track = reader->list[0];
+    track.syncs = {0};
+    for (Sample& s : track.samples) s.sync = &s == &track.samples[0];
+    auto decoder = VideoDecoder::open(*reader, track);
+    if (!decoder) return false;
+    pause = 20;
+    Frame jumped;
+    std::thread jump([&] { jumped = decoder->frame(decoder->frames() - 1); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    decoder->interrupt(true);
+    const auto asked = std::chrono::steady_clock::now();
+    jump.join();
+    const double waited = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - asked).count();
+    pause = 0;
+    const bool refused = !jumped && !decoder->frame(0);
+    decoder->interrupt(false);
+    printf("the jump ended %.0f ms after the interruption\n", waited);
+    return refused && waited < 200 && decoder->frame(7) && decoder->frame(decoder->frames() - 1);
+}
+
 }
 
 namespace absent {
@@ -153,5 +176,6 @@ int main(int count, char** args) {
     ok = say("a GPU decoder that stops giving pictures is replaced by the software decoder", dead(fixture)) && ok;
     ok = say("a damaged picture does not decode the groups before it again", damaged(fixture)) && ok;
     ok = say("a jump in a long group keeps few packets in memory", bounded(fixture)) && ok;
+    ok = say("a running jump can be interrupted from another thread and the decoder goes on afterwards", interrupted(fixture)) && ok;
     return ok ? 0 : 1;
 }

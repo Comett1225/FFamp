@@ -173,6 +173,7 @@ struct VideoDecoder::Impl {
     std::atomic<uint64_t> shown{0};
     std::atomic<int64_t> floor{0};
     std::atomic<int64_t> oldest{INT64_MAX};
+    std::atomic<bool> halted{false};
     std::atomic<bool> keep{true};
     uint32_t ahead = 8;
     uint32_t next = kNone;
@@ -269,13 +270,12 @@ struct VideoDecoder::Impl {
         return true;
     }
 
-    void resume(std::unique_ptr<SoftDecoder> parked, uint32_t index) {
+    void resume(std::unique_ptr<SoftDecoder> parked) {
         restart();
         soft = std::move(parked);
         soft->reset();
         backend = soft->name();
         next = kNone;
-        hopeless = index;
     }
 
     bool damaged(uint32_t index) const { return hopeless != kNone && (index > hopeless ? index - hopeless : hopeless - index) <= kSameDamage; }
@@ -411,10 +411,10 @@ struct VideoDecoder::Impl {
 
     void settle(int64_t pts, int64_t later) {
         std::unique_lock<std::mutex> hold(lock);
-        arrived.wait(hold, [&] { return (ready.count(pts) && ready.count(later)) || (jobs.empty() && !busy); });
-        if (ready.count(pts) && ready.count(later)) return;
+        arrived.wait(hold, [&] { return halted || (ready.count(pts) && ready.count(later)) || (jobs.empty() && !busy); });
+        if (halted || (ready.count(pts) && ready.count(later))) return;
         hold.unlock();
-        for (int extra = 0; extra < 16 && next != kNone && next < track->samples.size(); ++extra) {
+        for (int extra = 0; extra < 16 && !halted && next != kNone && next < track->samples.size(); ++extra) {
             feed(next++, false);
             if (has(pts) && has(later)) return;
         }
@@ -441,7 +441,7 @@ struct VideoDecoder::Impl {
         if (!worker.joinable()) worker = std::thread([this, limit = workerLimit()] { const QuietWork quiet(limit); work(); });
         {
             std::unique_lock<std::mutex> hold(lock);
-            arrived.wait(hold, [&] { return jobs.size() < kMostQueued; });
+            arrived.wait(hold, [&] { return halted || jobs.size() < kMostQueued; });
             jobs.push_back(std::move(job));
         }
         queued.notify_one();
@@ -626,10 +626,18 @@ int64_t VideoDecoder::pts(uint32_t index) const { return index < impl->list.size
 uint64_t VideoDecoder::fed() const { return impl->fed; }
 uint64_t VideoDecoder::restarts() const { return impl->restarts; }
 
+void VideoDecoder::interrupt(bool on) {
+    {
+        std::lock_guard<std::mutex> hold(impl->lock);
+        impl->halted = on;
+    }
+    if (on) impl->arrived.notify_all();
+}
+
 Frame VideoDecoder::frame(uint32_t index) {
     Impl& d = *impl;
     const Track& track = *d.track;
-    if (index >= d.list.size()) return {};
+    if (index >= d.list.size() || d.halted) return {};
     if (d.failed) d.swap();
     if (index < d.lost.size() && d.lost[index]) return d.concealed(*this, index);
     const Impl::Shown item = d.list[index];
@@ -651,14 +659,14 @@ Frame VideoDecoder::frame(uint32_t index) {
             d.from = key;
             ++d.restarts;
         }
-        while (d.next <= target) {
+        while (d.next <= target && !d.halted) {
             d.feed(d.next, true);
             ++d.next;
         }
     }
     if (following && d.next != kNone) {
         const uint64_t limit = std::min<uint64_t>(uint64_t(target) + d.ahead, track.samples.size() - 1);
-        while (d.next <= limit) {
+        while (d.next <= limit && !d.halted) {
             d.feed(d.next, true);
             ++d.next;
         }
@@ -671,6 +679,10 @@ Frame VideoDecoder::frame(uint32_t index) {
         d.take(std::min(pts, later));
     } else {
         image = d.take(pts);
+    }
+    if (!image && d.halted) {
+        d.next = kNone;
+        return {};
     }
     if (!image && !d.failed && d.oldest > d.floor && d.backKeys < 3 && !d.keys.empty() && d.keyFor(item.first) != d.keys.front()) {
         const uint32_t saved = d.backKeys++;
@@ -686,8 +698,10 @@ Frame VideoDecoder::frame(uint32_t index) {
         std::unique_ptr<SoftDecoder> parked;
         if (d.swap(&parked)) {
             Frame other = frame(index);
-            if (!refused && index < d.lost.size() && d.lost[index]) {
-                d.resume(std::move(parked), index);
+            const bool gone = index < d.lost.size() && d.lost[index];
+            if (!refused && (gone || d.halted)) {
+                d.resume(std::move(parked));
+                if (gone) d.hopeless = index;
                 d.spare = std::move(again);
                 d.ahead = ahead;
             }

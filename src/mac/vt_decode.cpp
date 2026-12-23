@@ -285,6 +285,7 @@ struct VideoDecoder::Impl {
     std::atomic<uint64_t> shown{0};
     std::atomic<int64_t> floor{0};
     std::atomic<int64_t> oldest{INT64_MAX};
+    std::atomic<bool> halted{false};
     std::atomic<bool> keep{true};
     bool avc = false;
     bool resetNext = false;
@@ -623,14 +624,14 @@ struct VideoDecoder::Impl {
             return;
         }
         std::unique_lock<std::mutex> hold(lock);
-        arrived.wait(hold, [&] { return (ready.count(pts) && ready.count(later)) || (jobs.empty() && !busy); });
-        if (ready.count(pts) && ready.count(later)) return;
+        arrived.wait(hold, [&] { return halted || (ready.count(pts) && ready.count(later)) || (jobs.empty() && !busy); });
+        if (halted || (ready.count(pts) && ready.count(later))) return;
         hold.unlock();
         if (soft->drainKeepsState()) {
             soft->drain([&](const Picture& p) { store(p); });
             return;
         }
-        for (int extra = 0; extra < 16 && next != kNone && next < track->samples.size(); ++extra) {
+        for (int extra = 0; extra < 16 && !halted && next != kNone && next < track->samples.size(); ++extra) {
             feedSoft(next++, false);
             if (has(pts) && has(later)) return;
         }
@@ -685,7 +686,7 @@ struct VideoDecoder::Impl {
         if (!worker.joinable()) worker = std::thread([this, limit = workerLimit()] { const QuietWork quiet(limit); work(); });
         {
             std::unique_lock<std::mutex> hold(lock);
-            arrived.wait(hold, [&] { return jobs.size() < kMostQueued; });
+            arrived.wait(hold, [&] { return halted || jobs.size() < kMostQueued; });
             jobs.push_back(std::move(job));
         }
         queued.notify_one();
@@ -999,10 +1000,18 @@ int64_t VideoDecoder::pts(uint32_t index) const { return index < impl->list.size
 uint64_t VideoDecoder::fed() const { return impl->fed; }
 uint64_t VideoDecoder::restarts() const { return impl->restarts; }
 
+void VideoDecoder::interrupt(bool on) {
+    {
+        std::lock_guard<std::mutex> hold(impl->lock);
+        impl->halted = on;
+    }
+    if (on) impl->arrived.notify_all();
+}
+
 Frame VideoDecoder::frame(uint32_t index) {
     Impl& d = *impl;
     const Track& track = *d.track;
-    if (index >= d.list.size()) return {};
+    if (index >= d.list.size() || d.halted) return {};
     if (index < d.lost.size() && d.lost[index]) return d.concealed(*this, index);
     const Impl::Shown item = d.list[index];
     const bool pair = item.second != kNone && !(d.soft && d.soft->weavesFields());
@@ -1031,14 +1040,14 @@ Frame VideoDecoder::frame(uint32_t index) {
             }
             ++d.restarts;
         }
-        while (d.next <= target) {
+        while (d.next <= target && !d.halted) {
             d.feed(d.next, true);
             ++d.next;
         }
     }
     if (following && d.next != kNone) {
         const uint64_t limit = std::min<uint64_t>(uint64_t(target) + d.ahead, track.samples.size() - 1);
-        while (d.next <= limit) {
+        while (d.next <= limit && !d.halted) {
             d.feed(d.next, true);
             ++d.next;
         }
@@ -1054,6 +1063,10 @@ Frame VideoDecoder::frame(uint32_t index) {
         if (CVPixelBufferRef old = d.take(std::min(pts, later))) CFRelease(old);
     } else {
         buffer = d.take(pts);
+    }
+    if (!buffer && d.halted) {
+        d.next = kNone;
+        return {};
     }
     if (!buffer && d.soft && d.oldest > d.floor && d.backKeys < 3 && !d.keys.empty() && d.keyFor(item.first) != d.keys.front()) {
         const uint32_t saved = d.backKeys++;

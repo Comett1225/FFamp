@@ -216,6 +216,7 @@ public:
     uint32_t frames() const;
     int64_t pts(uint32_t index) const;
     Frame frame(uint32_t index);
+    void interrupt(bool on);
     uint64_t run(bool async);
     uint64_t fed() const;
     uint64_t restarts() const;

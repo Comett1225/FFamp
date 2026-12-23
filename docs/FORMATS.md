@@ -115,3 +115,8 @@ GAP_TABLE
 - Only pictures that cover everything are key frames, often just the first, so a jump decodes from there.
 - The still picture for old viewers is left out when it is not part of the animation. The loop count is ignored: the file plays once.
 - 16 bits per colour are cut to 8.
+
+## Sun AU and Sony Wave64 (`src/wav_read.cpp`, format names `au` and `w64`)
+
+- `.au` and `.snd`: PCM of 8 to 32 bits, 32 and 64-bit float, mu-law and A-law. `.w64`: every kind of sound
+  the WAV reader takes, longer than 4 GB too.

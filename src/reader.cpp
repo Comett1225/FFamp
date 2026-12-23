@@ -21,6 +21,7 @@ Sniffed sniff(const uint8_t* b, size_t n) {
     if (at(0, "RIFF") && (at(8, "AVI ") || at(8, "AVIX"))) return Sniffed::Avi;
     if (at(0, "caff")) return Sniffed::Caf;
     if (at(0, "#!AMR")) return Sniffed::RawAudio;
+    if (at(0, ".snd") || (at(0, "riff\x2E\x91\xCF\x11") && at(24, "wave"))) return Sniffed::Wave;
     if (at(0, "FORM") && (at(8, "AIFF") || at(8, "AIFC"))) return Sniffed::Wave;
     if (n >= 189 && b[0] == 0x47 && b[188] == 0x47 && (n < 377 || b[376] == 0x47)) return Sniffed::TransportStream;
     if (n >= 389 && b[4] == 0x47 && b[196] == 0x47 && b[388] == 0x47) return Sniffed::TransportStream;

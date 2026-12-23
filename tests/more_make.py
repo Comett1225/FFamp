@@ -362,6 +362,16 @@ def apng():
                 seq += i > 0 or hidden
         craft("ap_%s.apng" % name, out + chunk(b"IEND", b""))
 
+
+def simple():
+    noise = ["-f", "lavfi", "-i", "anoisesrc=r=44100:d=2:a=0.4", "-ac", "2"]
+    for kind in ("s8", "s16be", "s24be", "s32be", "f32be", "f64be", "mulaw", "alaw"):
+        make("si_%s.au" % kind, *noise, "-c:a", "pcm_" + kind)
+    for kind in ("u8", "s16le", "s24le", "f32le", "mulaw"):
+        make("si_%s.w64" % kind, *noise, "-c:a", "pcm_" + kind)
+    make("si_six.w64", "-f", "lavfi", "-i", "anoisesrc=r=48000:d=1:a=0.4", "-ac", "6", "-c:a", "pcm_s24le")
+    make("si_ms.w64", *noise, "-c:a", "adpcm_ms")
+
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:
     globals()[group]()

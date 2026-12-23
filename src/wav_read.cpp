@@ -75,6 +75,87 @@ void riffInfo(Source& source, uint64_t at, uint64_t size, Tags& tags) {
 
 namespace {
 
+bool describe(Source& source, uint64_t body, uint64_t size, uint64_t left, Layout& w) {
+    size_t have = size_t(std::min<uint64_t>({size, left, 40}));
+    const uint8_t* f = source.view(body, have);
+    if (!f) return false;
+    source.load(body, std::min<uint64_t>({size, left, 65536}), w.format, 65536);
+    uint32_t tag = le16(f);
+    w.channels = int(le16(f + 2));
+    w.rate = le32(f + 4);
+    uint32_t align = le16(f + 12), bits = le16(f + 14);
+    if (tag == 0xFFFE && have >= 40) w.mask = le32(f + 20);
+    tag = extensibleTag(f, have);
+    w.bytes = w.channels > 0 && align % uint32_t(w.channels) == 0 && align ? int(align) / w.channels : int(bits + 7) / 8;
+    w.floating = tag == 3;
+    w.described = true;
+    if (tag == 0xF1AC) {
+        w.codec = fourcc("fLaC");
+        w.unitBytes = 1;
+    } else if (tag == 0x55 || tag == 0x50 || tag == 0x2000 || tag == 0x2001) {
+        w.codec = tag == 0x2000 ? fourcc("ac-3") : tag == 0x2001 ? fourcc("dts ") : fourcc(".mp3");
+        w.unitBytes = 1;
+    } else if (tag != 1 && tag != 3) {
+        w.codec = waveAudio(tag);
+        if (tag == 2 && w.channels > 2 && align * uint32_t(w.channels) <= 0xFFFF && w.format.size() >= 14) {
+            align *= uint32_t(w.channels);
+            w.format[12] = uint8_t(align);
+            w.format[13] = uint8_t(align >> 8);
+        }
+        w.unitBytes = std::max<uint32_t>(1, align);
+        if (!w.codec) w.refused = "this WAV file holds sound in a format that is not supported";
+    }
+    return true;
+}
+
+void sonyWave(Source& source, Layout& w) {
+    const uint64_t total = source.size();
+    uint64_t at = 40;
+    while (total - at >= 24) {
+        const uint8_t* h = source.view(at, 24);
+        if (!h) return;
+        const uint32_t id = be32(h);
+        const uint64_t stated = le64(h + 16), body = at + 24, left = total - body;
+        if (stated < 24) return;
+        const uint64_t size = stated - 24;
+        if (id == fourcc("fmt ") && size >= 16 && left >= 16 && !w.described) {
+            if (!describe(source, body, size, left, w)) return;
+        } else if (id == fourcc("data") && !w.located) {
+            w.dataAt = body;
+            w.dataSize = size && size <= left ? size : left;
+            w.located = true;
+        }
+        if (size > left) return;
+        at = body + ((size + 7) & ~uint64_t(7));
+        if (at > total) return;
+    }
+}
+
+void sunSound(Source& source, Layout& w, bool& flip) {
+    const uint8_t* h = source.view(0, 24);
+    if (!h) return;
+    const uint32_t start = be32(h + 4), size = be32(h + 8), kind = be32(h + 12);
+    if (start < 24 || start > source.size()) return;
+    w.described = w.located = true;
+    w.dataAt = start;
+    w.dataSize = std::min<uint64_t>(size == 0xFFFFFFFF ? ~0ull : size, source.size() - start);
+    w.rate = be32(h + 16);
+    w.channels = int(std::min<uint32_t>(be32(h + 20), 256));
+    w.bigEndian = true;
+    if (kind == 1 || kind == 27) {
+        w.codec = kind == 1 ? fourcc("ulaw") : fourcc("alaw");
+        w.unitBytes = uint32_t(w.channels);
+        w.unitFrames = 1;
+    } else if (kind >= 2 && kind <= 7) {
+        static const int bytes[6] = {1, 2, 3, 4, 4, 8};
+        w.bytes = bytes[kind - 2];
+        w.floating = kind > 5;
+        flip = kind == 2;
+    } else {
+        w.refused = "this AU file holds sound in a format that is not supported";
+    }
+}
+
 void riff(Source& source, Layout& w, Tags& tags, std::vector<uint8_t>& cover) {
     const uint64_t total = source.size();
     uint64_t wideData = 0;
@@ -90,35 +171,7 @@ void riff(Source& source, Layout& w, Tags& tags, std::vector<uint8_t>& cover) {
             const uint8_t* d = source.view(body, 28);
             if (d) wideData = le64(d + 8);
         } else if (id == fourcc("fmt ") && size >= 16 && left >= 16 && !w.described) {
-            size_t have = size_t(std::min<uint64_t>({size, left, 40}));
-            const uint8_t* f = source.view(body, have);
-            if (!f) break;
-            source.load(body, std::min<uint64_t>({size, left, 65536}), w.format, 65536);
-            uint32_t tag = le16(f);
-            w.channels = int(le16(f + 2));
-            w.rate = le32(f + 4);
-            uint32_t align = le16(f + 12), bits = le16(f + 14);
-            if (tag == 0xFFFE && have >= 40) w.mask = le32(f + 20);
-            tag = extensibleTag(f, have);
-            w.bytes = w.channels > 0 && align % uint32_t(w.channels) == 0 && align ? int(align) / w.channels : int(bits + 7) / 8;
-            w.floating = tag == 3;
-            w.described = true;
-            if (tag == 0xF1AC) {
-                w.codec = fourcc("fLaC");
-                w.unitBytes = 1;
-            } else if (tag == 0x55 || tag == 0x50 || tag == 0x2000 || tag == 0x2001) {
-                w.codec = tag == 0x2000 ? fourcc("ac-3") : tag == 0x2001 ? fourcc("dts ") : fourcc(".mp3");
-                w.unitBytes = 1;
-            } else if (tag != 1 && tag != 3) {
-                w.codec = waveAudio(tag);
-                if (tag == 2 && w.channels > 2 && align * uint32_t(w.channels) <= 0xFFFF && w.format.size() >= 14) {
-                    align *= uint32_t(w.channels);
-                    w.format[12] = uint8_t(align);
-                    w.format[13] = uint8_t(align >> 8);
-                }
-                w.unitBytes = std::max<uint32_t>(1, align);
-                if (!w.codec) w.refused = "this WAV file holds sound in a format that is not supported";
-            }
+            if (!describe(source, body, size, left, w)) break;
         } else if (id == fourcc("data") && !w.located) {
             w.dataAt = body;
             w.dataSize = size == 0xFFFFFFFF && wideData ? wideData : size;
@@ -233,6 +286,12 @@ std::unique_ptr<Reader> openWave(const std::string& path, std::string* error) {
     if (memcmp(head, "FORM", 4) == 0) {
         reader->name = "aiff";
         aiff(source, memcmp(head + 8, "AIFC", 4) == 0, w, reader->found, reader->cover, reader->flipSign);
+    } else if (memcmp(head, ".snd", 4) == 0) {
+        reader->name = "au";
+        sunSound(source, w, reader->flipSign);
+    } else if (memcmp(head, "riff", 4) == 0) {
+        reader->name = "w64";
+        sonyWave(source, w);
     } else {
         reader->name = "wav";
         riff(source, w, reader->found, reader->cover);

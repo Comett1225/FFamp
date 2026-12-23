@@ -81,6 +81,7 @@ struct Pending {
     std::vector<std::pair<uint32_t, uint32_t>> stts;
     std::vector<std::pair<uint32_t, int32_t>> ctts;
     std::vector<uint32_t> stss;
+    std::vector<std::pair<uint32_t, bool>> openings;
     std::vector<uint32_t> sizes;
     std::vector<Run> stsc;
     std::vector<uint64_t> chunks;
@@ -322,6 +323,7 @@ void table(uint32_t type, View v, Pending& p) {
         p.stsd = v;
         return;
     }
+    const bool parameter = v.left() && v.p[0] == 1;
     v.skip(4);
     if (type == fourcc("stts")) {
         uint32_t count = v.u32();
@@ -340,12 +342,22 @@ void table(uint32_t type, View v, Pending& p) {
             p.ctts.push_back({n, int32_t(v.u32())});
             p.dtsShift = std::max<int64_t>(p.dtsShift, -int64_t(p.ctts.back().second));
         }
-    } else if (type == fourcc("stss")) {
+    } else if (type == fourcc("stss") || type == fourcc("stps")) {
         uint32_t count = v.u32();
         if (count > v.left() / 4) return;
-        p.hasStss = true;
-        p.stss.reserve(count);
+        if (type == fourcc("stss")) p.hasStss = true;
+        p.stss.reserve(p.stss.size() + count);
         for (uint32_t i = 0; i < count; ++i) p.stss.push_back(v.u32());
+    } else if (type == fourcc("sbgp")) {
+        if (v.u32() != fourcc("rap ")) return;
+        if (parameter) v.skip(4);
+        uint32_t count = v.u32();
+        if (count > v.left() / 8) return;
+        p.openings.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t n = v.u32();
+            p.openings.push_back({n, v.u32() != 0});
+        }
     } else if (type == fourcc("stsc")) {
         uint32_t count = v.u32();
         if (count > v.left() / 12) return;
@@ -841,6 +853,11 @@ void place(Pending& p, uint64_t fileSize, uint64_t& samplesLeft) {
     }
     if (p.hasStss) {
         for (uint32_t n : p.stss) if (n >= 1 && n <= count) track.samples[n - 1].sync = true;
+        i = 0;
+        for (auto [n, opens] : p.openings) {
+            for (uint32_t k = 0; k < n && i < count; ++k, ++i) if (opens) track.samples[i].sync = true;
+            if (i >= count) break;
+        }
     } else {
         for (Sample& s : track.samples) s.sync = true;
     }

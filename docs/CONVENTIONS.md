@@ -147,6 +147,8 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   goes by its index and shows fewer frames of such a copy (its own copy of the source is no better).
 - Fragmented MP4: every fragment sample's `pts` gets the track's largest negative composition offset added (FFmpeg's `dts_shift`),
   so negative offsets show the video when FFmpeg shows it.
+- MP4/MOV: a sample is `sync` when `stss`, `stps` (QuickTime's partial sync samples, as open-GOP MPEG-2 from HDV and XDCAM has them) or
+  the `rap ` sample group (open-GOP H.264 from x264 and GPAC) lists it.
 - MPEG-TS: timescale 90000 for every track. Each track's `dts` starts at 0; `mediaStart` is the pts of its first sample (the first key
   frame for video) and `delay` is that sample's time on the stream clock (33-bit wrap-around undone). A stream that starts less than a
   minute before the wrap gets negative times before it, as ffprobe shows it. `Track.id` is the PID.

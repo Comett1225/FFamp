@@ -133,7 +133,7 @@ Deliberate differences from ffprobe (all checked in `tests/suites/40_probe.sh`):
 - Transport streams get `bit_rate` and `nb_frames` per stream (ffprobe has none).
 - H.264 in a transport stream: the track starts, and starts again after a lost packet, at the first IDR picture, recovery point or I
   picture (ffprobe also lists the packets before it).
-- MP4 key flags come from the sync sample table only (ffprobe's parser adds a few more), and `dts` is not shifted down when a file
+- MP4 key flags come from the sync sample tables (`stss`, `stps`, the `rap ` sample group) only (ffprobe's parser adds a few more), and `dts` is not shifted down when a file
   has negative composition offsets (`pts` is the same).
 - `r_frame_rate` of a file with uneven frame times is the lowest common rate that fits every time stamp (checking at most 8 times the
   sample count, or 32 million, time stamps in all; past that the time scale over the common step); ffprobe's guess can differ

@@ -1992,6 +1992,29 @@ bool mp4Descriptions() {
         samplesOf("missing_description.mov", 3, 9, 1) == 10;
 }
 
+bool openKeys() {
+    Bytes b = testMovie(30, [&](Bytes& m) {
+        testTrak(m, 1, "vide", 30, {}, [&](Bytes& t) {
+            fullBox(t, "stss", {1, 1});
+            fullBox(t, "stps", {1, 5});
+            fullBox(t, "sbgp", {fourcc("roll"), 1, 10, 1});
+            fullBox(t, "sbgp", {fourcc("rap "), 3, 7, 0, 1, 1, 9, 0});
+            fullBox(t, "stsz", {1, 10});
+            fullBox(t, "stsc", {1, 1, 10, 1});
+            fullBox(t, "stco", {1, 8});
+            fullBox(t, "stts", {1, 10, 1});
+        });
+    });
+    const size_t mdat = b.open(fourcc("mdat"));
+    b.zero(16);
+    b.close(mdat);
+    const std::string path = scratch("open_keys.mov");
+    if (!save(path, b.d)) return false;
+    auto reader = Reader::open(path);
+    const Track* t = reader ? reader->first(Kind::Video) : nullptr;
+    return t && t->syncs == std::vector<uint32_t>{0, 4, 7};
+}
+
 bool mp4EditGaps() {
     const auto video = [](Bytes& m, const std::vector<uint32_t>& edits, bool firstKeyOnly) {
         testTrak(m, 1, "vide", 30, edits, [&](Bytes& t) {
@@ -2612,7 +2635,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"flac-rate", flacRate}, {"lace-bounds", laceBounds}, {"vorbis-modes", vorbisModes}, {"sps-limits", spsLimits}, {"tag-flags", tagFlags},
     {"pcm-checked", pcmChecked}, {"after-finish", afterFinish}, {"pcm-trim", pcmTrim}, {"long-file", longFile}, {"stream-flags", streamFlags},
     {"late-trim", lateTrim}, {"empty-sample", emptySample}, {"wide-clock", wideClock}, {"avi-repeated-index", aviRepeatedIndex}, {"track-seconds", trackSeconds},
-    {"first-sync", firstSync}, {"key-near", keyNear}, 
+    {"first-sync", firstSync}, {"key-near", keyNear}, {"open-keys", openKeys}, 
 #ifdef __APPLE__
     {"scaler-labels", scalerLabels},
 #endif

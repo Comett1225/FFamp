@@ -122,6 +122,7 @@ std::unique_ptr<Reader> Reader::open(const std::string& path, std::string* error
     size_t n = fread(head, 1, sizeof head, file);
     fclose(file);
     if (n >= 4 && memcmp(head, "DKIF", 4) == 0) return openIvf(path, error);
+    if (n >= 9 && memcmp(head, "FLV", 3) == 0 && head[3] < 5) return openFlv(path, error);
     static const uint8_t windowsMedia[16] = {0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C};
     if (n >= 16 && memcmp(head, windowsMedia, 16) == 0) return openShared(path, error, openAsf);
     switch (sniff(head, n)) {

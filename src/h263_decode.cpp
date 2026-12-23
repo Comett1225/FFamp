@@ -110,6 +110,7 @@ struct H263 : Mpv {
     int pictureNumber = 0, gobIndex = 1;
     int longVectors = 0, obmc = 0, pbFrame = 0, customPcf = 0, umvplus = 0, aic = 0, loop = 0, sliced = 0, altInter = 0, modifiedQuant = 0;
     int fourMv = 0;
+    bool spark = false, shortEscape = false, disposable = false;
     int mvs[4][2] = {};
     std::vector<uint8_t> obmcScratch;
     std::vector<uint8_t> decoded;
@@ -240,8 +241,34 @@ struct H263 : Mpv {
         return 0;
     }
 
+    int sparkHeader() {
+        if (gb.bits(17) != 1) return -1;
+        const uint32_t version = gb.bits(5);
+        if (version > 1) return -1;
+        shortEscape = version == 1;
+        gb.skip(8);
+        const int format = int(gb.bits(3));
+        const int size = format == 0 ? 8 : 16;
+        static const uint16_t sizes[8][2] = {{0, 0}, {0, 0}, {352, 288}, {176, 144}, {128, 96}, {320, 240}, {160, 120}, {0, 0}};
+        const int w = format < 2 ? int(gb.bits(size)) : sizes[format][0];
+        const int h = format < 2 ? int(gb.bits(size)) : sizes[format][1];
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return -1;
+        width = w;
+        height = h;
+        const int type = int(gb.bits(2));
+        pictType = type ? kPictureP : kPictureI;
+        disposable = type > 1;
+        gb.skip(1);
+        qscale = chromaQscale = int(gb.bits(5));
+        while (gb.bit()) {
+            gb.skip(8);
+            if (gb.left() <= 0) return -1;
+        }
+        return qscale && gb.left() > 0 ? 0 : -1;
+    }
+
     int gobHeader() {
-        if (gb.show(16)) return -1;
+        if (spark || gb.show(16)) return -1;
         gb.skip(16);
         int left = std::min(gb.left(), 32);
         for (; left > 13; left--)
@@ -476,7 +503,11 @@ struct H263 : Mpv {
                 const int v = rl->vlc.read(gb);
                 if (v < 0) return -1;
                 int run = v >> 8, level = v & 0xFF;
-                if (run == 66) {
+                if (run == 66 && shortEscape) {
+                    const int wide = gb.bit() ? 11 : 7;
+                    run = int(gb.bits(7)) + 1;
+                    level = signExtend(int(gb.bits(wide)), wide);
+                } else if (run == 66) {
                     run = int(gb.bits(7)) + 1;
                     level = int8_t(gb.bits(8));
                     if (level == -128) {
@@ -844,7 +875,7 @@ struct H263 : Mpv {
     void start() {
         cur.set(pool.get());
         last.set(next.ptr);
-        next.set(cur.ptr);
+        if (!disposable) next.set(cur.ptr);
         if (!last.ptr && pictType != kPictureI) {
             auto dummy = pool.get();
             const int rows = (mbHeight + 1) & ~1;
@@ -881,7 +912,7 @@ struct H263 : Mpv {
     int decodeFrame(const uint8_t* data, size_t size) {
         gb.reset(data, size);
         const int oldWidth = width, oldHeight = height;
-        if (pictureHeader() < 0) {
+        if ((spark ? sparkHeader() : pictureHeader()) < 0) {
             width = oldWidth;
             height = oldHeight;
             return -1;
@@ -910,9 +941,13 @@ struct H263 : Mpv {
 struct H263Decoder : SoftDecoder {
     std::unique_ptr<H263> h = std::make_unique<H263>();
 
-    const char* name() const override { return "h263"; }
+    const char* name() const override { return h->spark ? "flv1" : "h263"; }
 
-    void reset() override { h = std::make_unique<H263>(); }
+    void reset() override {
+        const bool spark = h->spark;
+        h = std::make_unique<H263>();
+        h->spark = spark;
+    }
 
     bool decode(const uint8_t* data, size_t size, int64_t stamp, const PictureSink& shown) override {
         if (!size || size > (64u << 20)) return false;
@@ -937,6 +972,24 @@ struct H263Decoder : SoftDecoder {
 }
 
 std::unique_ptr<SoftDecoder> openH263(std::string*) { return std::make_unique<h263::H263Decoder>(); }
+
+std::unique_ptr<SoftDecoder> openFlv1() {
+    auto decoder = std::make_unique<h263::H263Decoder>();
+    decoder->h->spark = true;
+    return decoder;
+}
+
+int flvPictureShape(const uint8_t* data, size_t size, int& width, int& height) {
+    if (size < 9) return -1;
+    h263::H263 reader;
+    reader.gb.reset(data, size);
+    if (reader.sparkHeader() < 0) return -1;
+    if (width <= 0) {
+        width = reader.width;
+        height = reader.height;
+    }
+    return reader.pictType == h263::kPictureI ? 0 : reader.disposable ? 2 : 1;
+}
 
 int h263PictureType(const uint8_t* data, size_t size) {
     BitReader in(data, size);

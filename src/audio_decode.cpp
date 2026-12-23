@@ -414,6 +414,8 @@ std::unique_ptr<AudioDecoder> AudioDecoder::open(Reader& file, const Track& trac
         a.codec = openWaveAudio(track, error);
     } else if (track.codec == fourcc("TTA1")) {
         a.codec = openTtaAudio(track, error);
+    } else if (track.codec == fourcc("swfa") || track.codec == fourcc("NELL")) {
+        a.codec = openFlashAudio(track, error);
     } else if (track.codec == fourcc("lpcm")) {
         if (track.channels < 1 || track.channels > 64 || track.sampleRate < 1) return fail("PCM layout not supported");
         a.codec = openPcm(track, error);

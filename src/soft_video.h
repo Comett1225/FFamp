@@ -79,6 +79,7 @@ std::unique_ptr<SoftDecoder> openVc1(uint32_t codec, const std::vector<uint8_t>&
 std::unique_ptr<SoftDecoder> openMsmpeg4(uint32_t codec, const std::vector<uint8_t>& config, int width, int height, std::string* error);
 std::unique_ptr<SoftDecoder> openH264(const std::vector<uint8_t>& config, std::string* error, const std::function<bool(std::vector<uint8_t>&)>& lead = {});
 std::unique_ptr<SoftDecoder> openH263(std::string* error);
+std::unique_ptr<SoftDecoder> openFlv1();
 std::unique_ptr<SoftDecoder> openDe265(const std::vector<uint8_t>& config, std::string* error);
 std::unique_ptr<SoftDecoder> openMpegVideo(const std::vector<uint8_t>& config, std::string* error);
 std::unique_ptr<SoftEncoder> openOwnH264(const EncodeSpec& spec, std::string* error);

@@ -72,6 +72,7 @@ Boost Software License 1.0 and `src/hap_decode.cpp` DXT block formulas under the
 - `src/wavpack_decode.cpp`
 - `src/avi_read.cpp`
 - `src/cinepak_decode.cpp`
+- `src/flash_audio.cpp`
 - `src/mp4_write.cpp`
 - `src/mkv_write.cpp`
 - `src/writers.h`

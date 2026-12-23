@@ -273,6 +273,7 @@ const char* ownVideoName(uint32_t c) {
     if (c == fourcc("v210")) return "v210";
     if (c == fourcc("FFV1")) return "ffv1";
     if (c == fourcc("cvid")) return "cinepak";
+    if (c == fourcc("FLV1")) return "flv1";
     if ((c >> 8) == 0x486170) return "hap";
     if (utCodec(c)) return "utvideo";
     if (rawVideoCodec(c)) return "rawvideo";
@@ -291,6 +292,7 @@ std::unique_ptr<SoftDecoder> openOwnVideo(const Track& track, std::string* error
     }
     if (kind == "rawvideo" || kind == "v210") return openRawVideo(track, error);
     if (kind == "cinepak") return openCinepak(track, error);
+    if (kind == "flv1") return openFlv1();
     if (kind == "qtrle") return openQtrle(track, error);
     if (kind == "png") return openPng(error);
     if (kind == "dnxhd") return openDnxhd(error);

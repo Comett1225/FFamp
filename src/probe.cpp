@@ -460,6 +460,9 @@ Look lookOf(Reader& reader, const Track& t) {
     } else if (c == fourcc("mlpa")) {
         look.codec = "truehd";
         look.sampleFormat = "s32";
+    } else if (c == fourcc("swfa") || c == fourcc("NELL")) {
+        look.codec = c == fourcc("swfa") ? "adpcm_swf" : "nellymoser";
+        look.sampleFormat = c == fourcc("swfa") ? "s16" : "flt";
     } else if (c == fourcc("TTA1")) {
         look.codec = "tta";
         look.sampleFormat = t.bits <= 8 ? "u8" : t.bits <= 16 ? "s16" : "s32";

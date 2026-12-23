@@ -44,6 +44,8 @@ Every reader fills `absent::Track` the same way, so any decoder or writer works 
 | WavPack | `wvpk` | `wvpk` | the Matroska CodecPrivate (2-byte version, may be empty); a sample is a Matroska WavPack frame: the 4-byte sample count, then for each block its flags, CRC, size (multi-block frames only) and data |
 | Windows Media Audio 1, 2, 9 Pro, 9 Lossless, 9 Voice | `wma1`, `wma2`, `wmap`, `wmal`, `wmas` | `wfex` | the stream's WAVEFORMATEX (18 bytes, little-endian; WAVEFORMATEXTENSIBLE when the tag is 0xFFFE) followed by its codec data; one sample is one ASF media object |
 
+Containers and codecs added after AbsentMotion 5.6 (FLV and later) are described in `docs/FORMATS.md`, with their codec names.
+
 ## Timing
 
 - `timescale`: ticks per second for `Sample.pts/dts/duration`. Audio tracks should use the sample rate when the container allows it.

@@ -384,6 +384,59 @@ def simple():
         make("si_opus%d.ts" % count, "-f", "lavfi", "-i", "anoisesrc=r=48000:d=3:a=0.3:c=pink", *picture, "-ac", str(count), "-c:a", "libopus", "-b:a", "96k")
     make("si_opus_short.ts", "-f", "lavfi", "-i", "sine=r=48000:d=3", *picture, "-ac", "2", "-c:a", "libopus", "-b:a", "24k", "-frame_duration", "2.5")
 
+
+def rleframe(noise, depth, width, height, whole):
+    step, row = (2, (width + 15) // 16) if depth & 31 == 1 else (4, (width * (depth & 31) + 31) // 32)
+    first, lines = (0, height) if whole else (noise.randrange(height // 2), noise.randrange(1, height // 2))
+    out = b"" if whole else struct.pack(">4H", first, 0, lines, 0)
+    for _ in range(lines):
+        at, begin = 0, True
+        if step == 4:
+            at = 0 if whole else noise.randrange(row)
+            out += bytes([at + 1])
+        while at < row:
+            count = noise.randrange(1, min(row - at, 90) + 1)
+            kind = noise.randrange(1 if whole else 0, 3)
+            kind = 2 if kind == 1 and count == 1 else kind
+            if step == 2:
+                out += bytes([(128 if begin else 0) | (count if kind == 0 else 0)])
+                out += b"\xff" if kind == 0 else bytes([256 - count]) + noise.randbytes(2) if kind == 1 else bytes([count]) + noise.randbytes(2 * count)
+                begin = False
+            else:
+                out += bytes([0, count + 1]) if kind == 0 else bytes([256 - count]) + noise.randbytes(4) if kind == 1 else bytes([count]) + noise.randbytes(4 * count)
+            at += count
+        if step == 4:
+            out += b"\xff"
+    out += b"\0\0" if step == 2 else b"\0"
+    return struct.pack(">IH", len(out) + 6, 0 if whole else 8) + out
+
+
+def quicktime(name, depth, width, height, colors, frames):
+    box = lambda kind, *body: struct.pack(">I", 8 + sum(map(len, body))) + kind + b"".join(body)
+    full = lambda kind, *body: box(kind, b"\0\0\0\0", *body)
+    n, square = len(frames), struct.pack(">9I", 65536, 0, 0, 0, 65536, 0, 0, 0, 1 << 30)
+    table = b"" if colors is None else struct.pack(">I2H", 0, 0x8000, len(colors) - 1) + b"".join(struct.pack(">4H", 0, *(v * 257 for v in c)) for c in colors)
+    entry = box(b"rle ", bytes(6), struct.pack(">H", 1), bytes(16), struct.pack(">2H2I", width, height, 72 << 16, 72 << 16), bytes(4), struct.pack(">H", 1), bytes(32),
+                struct.pack(">2H", depth, 65535 if colors is None else 0), table)
+    head = box(b"ftyp", b"qt  \0\0\0\0qt  ")
+    stbl = box(b"stbl", full(b"stsd", struct.pack(">I", 1), entry), full(b"stts", struct.pack(">3I", 1, n, 1)), full(b"stss", struct.pack(">2I", 1, 1)),
+               full(b"stsc", struct.pack(">4I", 1, 1, n, 1)), full(b"stsz", struct.pack(">2I", 0, n), *(struct.pack(">I", len(f)) for f in frames)), full(b"stco", struct.pack(">2I", 1, len(head) + 8)))
+    minf = box(b"minf", box(b"vmhd", struct.pack(">I4H", 1, 0, 0, 0, 0)), box(b"dinf", full(b"dref", struct.pack(">I", 1), box(b"url ", b"\0\0\0\1"))), stbl)
+    mdia = box(b"mdia", full(b"mdhd", struct.pack(">4I2H", 0, 0, 25, n, 0, 0)), full(b"hdlr", b"mhlrvide", bytes(13)), minf)
+    tkhd = box(b"tkhd", struct.pack(">6I", 15, 0, 0, 1, 0, n), bytes(16), square, struct.pack(">2I", width << 16, height << 16))
+    mvhd = full(b"mvhd", struct.pack(">4I", 0, 0, 25, n), struct.pack(">IH", 65536, 256), bytes(10), square, bytes(24), struct.pack(">I", 2))
+    craft(name, head + box(b"mdat", *frames) + box(b"moov", mvhd, box(b"trak", tkhd, mdia)))
+
+
+def palette():
+    noise = random.Random(4)
+    for depth in (1, 2, 4, 8, 33, 34, 36, 40):
+        for colors in (None, [tuple(noise.randbytes(3)) for _ in range(1 << (depth & 31))]):
+            for width in (160, 158):
+                frames = [rleframe(noise, depth, width, 90, i == 0) for i in range(12)]
+                quicktime("pl_%d_%s_%d.mov" % (depth, "own" if colors else "mac", width), depth, width, 90, colors, frames)
+    make("pl_gray.mov", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=1", "-c:v", "qtrle", "-pix_fmt", "gray")
+
 os.makedirs(OUT, exist_ok=True)
 for group in sys.argv[2:]:
     globals()[group]()

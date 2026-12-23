@@ -24,7 +24,8 @@ Checked on a Mac with files made by FFmpeg 9.0.2, `ffamp probe`, `ffamp decode` 
 | Animated PNG | refused | works, with alpha |
 | `.au`, `.w64`, `.wv` (WavPack), `.tta` | refused | works |
 | JPEG 2000, JPEG-LS, Dirac/VC-2, SpeedHQ, DXV, R210, DPX, EXR, TIFF or Targa in MOV | no picture | no picture |
-| QuickTime Animation with a palette, QuickTime Graphics (smc), Apple Video (rpza), Sorenson Video 1 | no picture | no picture |
+| QuickTime Animation with a palette or grey, 1 to 8 bits | no picture | works |
+| QuickTime Graphics (smc), Apple Video (rpza), Sorenson Video 1 | no picture | no picture |
 | Microsoft RLE, Microsoft Video 1, ZMBV, LCL zlib, Snow, H.261, ASUS V1 in AVI | no picture | no picture |
 | AVIF, still or animated | no picture | no picture |
 | MP4 or MOV whose `moov` was never written | refused | refused |
@@ -170,3 +171,9 @@ AIFF, AIFC and CAF.
 - APEv2 and ID3v1 tags and the cover picture of both are read.
 - Opus in `.ts`: the control header in front of each packet is taken off and the channel layout comes from the descriptor. The trims in that
   header are ignored, as ffmpeg does. More than 8 channels are left out.
+
+## QuickTime Animation with a palette (`src/qtrle_decode.cpp`, `src/mp4_read.cpp`)
+
+- 1, 2, 4 and 8 bits, in colour or grey. The palette comes from the sample description, or is the Macintosh one when the file names none.
+- The track carries the palette (`configType` `ctab`), so a copied file keeps its colours.
+- Palettes of other QuickTime codecs are not read.

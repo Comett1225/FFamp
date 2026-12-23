@@ -423,8 +423,18 @@ void sampleEntry(Bytes& b, const Out& t, bool quickTime) {
     b.u16(1);
     b.zero(32);
     b.u16(spec.codec == fourcc("ap4h") || spec.codec == fourcc("ap4x") ? 0x0020 : spec.codec == fourcc("rle ") && spec.bits ? uint32_t(spec.bits) : 0x0018);
-    b.u16(0xFFFF);
-    if (spec.codec == fourcc("vp09") || spec.codec == fourcc("vp08")) child(b, fourcc("vpcC"), vpConfig(t));
+    const bool colors = spec.codec == fourcc("rle ") && spec.configType == fourcc("ctab") && spec.config.size() == 768;
+    b.u16(colors ? 0 : 0xFFFF);
+    if (colors) {
+        const uint32_t count = 1u << std::min(spec.bits & 31, 8);
+        b.u32(0);
+        b.u16(0x8000);
+        b.u16(count - 1);
+        for (uint32_t i = 0; i < count; ++i) {
+            b.u16(0);
+            for (uint32_t k = 0; k < 3; ++k) b.u16(spec.config[i * 3 + k] * 257u);
+        }
+    } else if (spec.codec == fourcc("vp09") || spec.codec == fourcc("vp08")) child(b, fourcc("vpcC"), vpConfig(t));
     else if (spec.codec == fourcc("mp4v")) child(b, fourcc("esds"), spec.config);
     else if (spec.codec == fourcc("h263")) child(b, fourcc("d263"), {'F', 'F', 'M', 'P', 0, 0x0A, 0});
     else if (spec.codec == fourcc("FFV1")) {

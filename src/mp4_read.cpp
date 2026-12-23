@@ -283,6 +283,35 @@ void videoKind(Track& track) {
     }
 }
 
+std::vector<uint8_t> colorTable(View& v, int depth, bool stated) {
+    static const uint8_t few[4] = {0xFF, 0xAC, 0x55, 0x00}, ramp[10] = {0xEE, 0xDD, 0xBB, 0xAA, 0x88, 0x77, 0x55, 0x44, 0x22, 0x11};
+    static const uint8_t sixteen[48] = {0xFF, 0xFF, 0xFF, 0xFC, 0xF3, 0x05, 0xFF, 0x64, 0x02, 0xDD, 0x08, 0x06, 0xF2, 0x08, 0x84, 0x46, 0x00, 0xA5, 0x00, 0x00, 0xD4, 0x02, 0xAB, 0xEA,
+        0x1F, 0xB7, 0x14, 0x00, 0x64, 0x11, 0x56, 0x2C, 0x05, 0x90, 0x71, 0x3A, 0xC0, 0xC0, 0xC0, 0x80, 0x80, 0x80, 0x40, 0x40, 0x40, 0x00, 0x00, 0x00};
+    std::vector<uint8_t> out(768);
+    const int bits = depth & 31, count = 1 << bits;
+    if (stated) {
+        const uint32_t first = v.u32();
+        v.skip(2);
+        const uint32_t last = v.u16();
+        for (uint32_t i = first; v.ok && first <= 255 && last <= 255 && i <= last; ++i) {
+            v.skip(2);
+            for (uint32_t k = 0; k < 3; ++k) out[i * 3 + k] = uint8_t(v.u16() >> 8);
+        }
+    } else if (bits == 1 || (depth > 32)) {
+        for (int i = 0; i < count; ++i) memset(&out[size_t(i) * 3], std::max(0, 255 - i * (256 / (count - 1))), 3);
+    } else if (bits == 2) {
+        for (size_t i = 0; i < 12; ++i) out[i] = few[i / 3];
+    } else if (bits == 4) {
+        memcpy(out.data(), sixteen, 48);
+    } else {
+        for (int i = 0; i < 215; ++i)
+            for (int k = 0, step = 36; k < 3; ++k, step /= 6) out[size_t(i * 3 + k)] = uint8_t(255 - i / step % 6 * 51);
+        for (int i = 0; i < 40; ++i)
+            for (int k = 0; k < 3; ++k) out[size_t((215 + i) * 3 + k)] = i >= 30 || i / 10 == k ? ramp[i % 10] : 0;
+    }
+    return out;
+}
+
 void entry(uint32_t format, View v, Track& track, SoundUnit& unit) {
     track.codec = format;
     v.skip(8);
@@ -291,9 +320,12 @@ void entry(uint32_t format, View v, Track& track, SoundUnit& unit) {
         track.width = v.u16();
         track.height = v.u16();
         v.skip(46);
-        const int depth = v.u16();
-        v.skip(2);
+        const int depth = v.u16(), table = v.u16(), few = depth & 31;
         if (format == fourcc("rle ") || format == fourcc("raw ")) track.bits = depth;
+        if (format == fourcc("rle ") && depth <= 40 && (few == 1 || few == 2 || few == 4 || few == 8)) {
+            track.configType = fourcc("ctab");
+            track.config = colorTable(v, depth, table == 0);
+        }
         boxes(v, [&](uint32_t type, View body) {
             if (type == fourcc("avcC") || type == fourcc("hvcC") || type == fourcc("vpcC") || type == fourcc("av1C") || type == fourcc("apvC") || type == fourcc("esds")) {
                 track.configType = type;

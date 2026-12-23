@@ -449,6 +449,7 @@ Look lookOf(Reader& reader, const Track& t) {
         else if (look.codec == "apng") look.pixels = pngPixels(firstPacket(reader, t), t.alpha);
         else if (look.codec == "dnxhd") look.pixels = dnxPixels(firstPacket(reader, t));
         else if (look.codec == "flv1") look.pixels = "yuv420p";
+        else if (look.codec == "qtrle") look.pixels = t.bits == 16 ? "rgb555be" : t.bits == 24 ? "rgb24" : t.bits == 32 ? "argb" : "pal8";
         else if (look.codec == "magicyuv") {
             const std::vector<uint8_t> packet = firstPacket(reader, t);
             look.pixels = packet.size() > 9 ? magicPixels(packet[9]) : "";

@@ -151,9 +151,11 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   frame for video) and `delay` is that sample's time on the stream clock (33-bit wrap-around undone). A stream that starts less than a
   minute before the wrap gets negative times before it, as ffprobe shows it. `Track.id` is the PID.
 - MPEG-TS video keeps parameter sets and SEI inside the samples as well as in `config`; access unit delimiters and filler data are
-  dropped. H.264 samples are marked `sync` on IDR pictures only, HEVC on every IRAP picture. Two fields of one H.264 frame are one sample.
-  H.264 video starts, and starts again after a lost or scrambled packet, at the first IDR or I picture (an open-GOP or broadcast
-  recovery point, not marked `sync`), so a recording with rare or no IDR pictures keeps its video.
+  dropped. H.264 samples are marked `sync` on IDR pictures and on recovery points (the SEI that open-GOP, AVCHD and broadcast streams
+  put before their I pictures), as FFmpeg marks them, HEVC on every IRAP picture. With IDR pictures only, a jump in such a recording
+  decoded from its start. Two fields of one H.264 frame are one sample.
+  H.264 video starts, and starts again after a lost or scrambled packet, at the first IDR picture, recovery point or I picture (the
+  last not marked `sync`), so a recording with rare or no IDR pictures keeps its video.
 - MPEG-TS clock jumps: a stamp more than 1 s back or 10 s ahead of both its own stream's last stamp and the last stamp of any stream
   of its program (joined HLS pieces, an ad splice) starts a new run, and the program's later stamps continue after the furthest
   point a stream of it that gives samples reached (at most 1 s past its last stamp), as FFmpeg's command line rebases them. Each

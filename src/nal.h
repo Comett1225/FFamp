@@ -41,6 +41,7 @@ struct BitReader {
 };
 
 std::vector<uint8_t> unescape(const uint8_t* p, size_t n);
+bool avcRecoveryPoint(const uint8_t* nal, size_t n);
 
 struct VideoInfo {
     bool valid = false;

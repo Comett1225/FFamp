@@ -25,6 +25,7 @@ echo "== transport stream: hand-made streams (no FFmpeg)"
 SY=$O/synthetic
 mkdir -p $SY
 same_tracks() { [ "$($A dump $1 --track 0 | md5)" = "$($A dump $2 --track 0 | md5)" ] && [ "$($A dump $1 --track 1 | md5)" = "$($A dump $2 --track 1 | md5)" ]; }
+check "recovery points of an open-GOP transport stream are key frames" [ "$($A probe $PX/open_mp2.ts | grep -c 'keyframes 3 ')" = 1 ]
 python3 ts_make.py fields $SY/fields.ts
 check "two fields of one frame become one sample" [ "$($A probe $SY/fields.ts | grep -c 'frames 6 ')" = 1 ]
 python3 ts_make.py tiny $PX/h264_aac.ts $SY/tiny.ts
@@ -63,7 +64,7 @@ for f in h264_mp3.ts h264_ac3.ts h264_eac3.ts; do
     check "packets of $f" python3 probe_check.py packets $PX/$f stream0.size stream1.pos stream1.pts~1 stream1.dts~1
 done
 check "fields of open_mp2.ts" python3 probe_check.py compare $PX/open_mp2.ts $TS_KNOWN
-check "packets of open_mp2.ts (key flags on IDR only)" python3 probe_check.py packets $PX/open_mp2.ts stream0.size stream0.flags stream1.pos stream1.pts~1 stream1.dts~1
+check "packets of open_mp2.ts (key flags on recovery points too)" python3 probe_check.py packets $PX/open_mp2.ts stream0.size stream1.pos stream1.pts~1 stream1.dts~1
 
 echo "== transport stream: every frame and random seeks against ffmpeg"
 $F -i $O/h264_720.mp4 -c copy $O/h264_720.ts

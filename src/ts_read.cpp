@@ -508,6 +508,7 @@ struct Stream {
             Unit& target = (starter && current.picture) || lead.open ? lead : current;
             if (!target.open) begin(target);
             target.size += added;
+            target.key = target.key || (flavor == Flavor::Avc && (head[0] & 31) == 6 && avcRecoveryPoint(head.data(), head.size()));
         }
     }
 
@@ -528,7 +529,7 @@ struct Stream {
             if (inside) {
                 if (head.empty()) {
                     int type = flavor == Flavor::Avc ? b & 31 : (b >> 1) & 63;
-                    bool whole = flavor == Flavor::Avc ? type == 7 || type == 8 : type >= 32 && type <= 34;
+                    bool whole = flavor == Flavor::Avc ? type >= 6 && type <= 8 : type >= 32 && type <= 34;
                     limit = whole ? 65536 : 32;
                 }
                 if (head.size() < limit) {

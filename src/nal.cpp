@@ -20,6 +20,23 @@ std::vector<uint8_t> unescape(const uint8_t* p, size_t n) {
     return out;
 }
 
+bool avcRecoveryPoint(const uint8_t* nal, size_t n) {
+    const std::vector<uint8_t> body = unescape(nal, n);
+    size_t at = 1;
+    auto number = [&] {
+        size_t value = 0;
+        while (at < body.size() && body[at] == 0xFF) value += body[at++];
+        return at < body.size() ? value + body[at++] : value;
+    };
+    while (at + 2 < body.size()) {
+        const size_t type = number(), size = number();
+        if (size > body.size() - at) return false;
+        if (type == 6 && size) return true;
+        at += size;
+    }
+    return false;
+}
+
 namespace {
 
 void avcScalingList(BitReader& r, int size) {

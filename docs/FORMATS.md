@@ -43,3 +43,14 @@ GAP_TABLE
   to read the file.
 - FFamp has no pixel aspect ratio, so a 720x576 DVD shows with square pixels.
 - Not read: Opus in transport streams.
+
+## HuffYUV, FFVHUFF and HuffYUV MT (`src/huffyuv_decode.cpp`, codecs `HFYU`, `FFVH`, `HYMT`, backend `huffyuv`)
+
+- In AVI and Matroska (as a VFW track). The configuration is the `bmih` block: its bit count tells old files (version 0 and 1, with
+  the built-in code tables) apart, the bytes behind it hold the code lengths of the newer ones.
+- Every layout FFmpeg reads: 4:2:0 and 4:2:2 packed streams, RGB and RGBA, and FFVHUFF's planar streams at 8 to 16 bits, 4:4:4 to
+  4:1:0, gray, with or without alpha; left, plane and median prediction, interlaced, tables per frame, slices of HuffYUV MT.
+- Up to 10 bits come out bit for bit; 12, 14 and 16 bits are rounded to 10 like everything deeper than 10 bits in FFamp.
+- Every picture is a key frame. Odd picture sizes with subsampled colour are refused.
+- One thread per picture except HuffYUV MT, because a picture is one long bit string: about 30 ms for a noisy 1920x1080 picture on
+  an M-series Mac, the same as FFmpeg with one thread.

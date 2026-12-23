@@ -1,4 +1,6 @@
 import os
+import random
+import struct
 import subprocess
 import sys
 
@@ -138,6 +140,54 @@ def ps():
     craft("ps_joined.vob", whole + whole)
     middle = len(whole) // 2 // 2048 * 2048
     craft("ps_garbage.vob", whole[:middle] + bytes(range(3, 200)) * 9 + whole[middle:])
+
+
+def avi(name, tag, width, height, bits, extra, frames):
+    def box(kind, *parts):
+        body = b"".join(parts)
+        return kind + struct.pack("<I", len(body)) + body + b"\0" * (len(body) & 1)
+    size = max(map(len, frames))
+    main = struct.pack("<14I", 40000, 0, 0, 0x10, len(frames), 0, 1, size, width, height, 0, 0, 0, 0)
+    head = b"vids" + tag + struct.pack("<10I4H", 0, 0, 0, 1, 25, 0, len(frames), size, 0, 0, 0, 0, width, height)
+    form = struct.pack("<IiiHH4sIiiII", 40 + len(extra), width, height, 1, bits, tag, size, 0, 0, 0, 0) + extra
+    movie, index = b"movi", b""
+    for frame in frames:
+        index += b"00dc" + struct.pack("<3I", 0x10, len(movie), len(frame))
+        movie += box(b"00dc", frame)
+    lists = box(b"LIST", b"hdrl", box(b"avih", main), box(b"LIST", b"strl", box(b"strh", head), box(b"strf", form)))
+    craft(name, box(b"RIFF", b"AVI ", lists, box(b"LIST", movie), box(b"idx1", index)))
+
+
+def huff():
+    quick = lambda size="320x240": video(size, "25", "0.4")
+    for predict in ("left", "plane", "median"):
+        make("hf_422_%s.avi" % predict, *quick(), "-c:v", "huffyuv", "-pix_fmt", "yuv422p", "-pred", predict)
+        make("hf_422_tall_%s.avi" % predict, *quick("352x576"), "-c:v", "huffyuv", "-pix_fmt", "yuv422p", "-pred", predict)
+        make("hf_420_%s.avi" % predict, *quick(), "-c:v", "ffvhuff", "-pix_fmt", "yuv420p", "-pred", predict)
+        make("hf_420_tall_%s.mkv" % predict, *quick("352x576"), "-c:v", "ffvhuff", "-pix_fmt", "yuv420p", "-pred", predict, "-context", "1")
+        make("hf_422p10_%s.mkv" % predict, *quick("352x576"), "-c:v", "ffvhuff", "-pix_fmt", "yuv422p10le", "-pred", predict)
+    for predict in ("left", "plane"):
+        make("hf_rgb_%s.avi" % predict, *quick(), "-c:v", "huffyuv", "-pix_fmt", "rgb24", "-pred", predict)
+        make("hf_rgba_%s.avi" % predict, *video("352x576", "25", "0.4"), "-vf", "format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='mod(X*3+Y,256)'", "-c:v", "huffyuv", "-pix_fmt", "bgra", "-pred", predict)
+    for kind in ("yuv444p", "yuv411p", "yuv410p", "yuv440p", "gray", "gray16le", "yuva420p", "yuva422p10le", "yuva444p", "gbrp", "gbrap", "gbrp10le", "gbrp12le", "gbrp16le", "yuv420p9le", "yuv420p10le",
+                 "yuv422p12le", "yuv444p14le", "yuv444p16le"):
+        veil = ["-vf", "format=%s,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='mod(X*3+Y,%d)'" % (kind, 1024 if "10" in kind else 256)] if kind.startswith("yuva") else []
+        make("hf_%s.mkv" % kind, *quick(), *veil, "-c:v", "ffvhuff", "-pix_fmt", kind, "-pred", "median")
+    make("hf_context.avi", *quick(), "-c:v", "huffyuv", "-pix_fmt", "yuv422p", "-context", "1", "-pred", "median")
+    noise = random.Random(5)
+    for bits in (16, 17, 18, 19, 20, 24, 25, 26, 27, 32, 33, 34, 35):
+        tall = 304 if bits % 2 else 96
+        avi("hf_old_%d.avi" % bits, b"HFYU", 128, tall, bits, b"", [noise.randbytes(128 * tall * 6) for _ in range(3)])
+    for source, predict in (("hf_422_left.avi", "yuv"), ("hf_rgb_left.avi", "rgb")):
+        plain = data(source)
+        at = plain.find(b"strf") + 8
+        room = struct.unpack("<I", plain[at:at + 4])[0]
+        slices, table = b"", b""
+        for _ in range(4):
+            table += struct.pack("<2I", len(slices), 200000)
+            slices += noise.randbytes(200000)
+        frame = slices + table + struct.pack("<4I", 0, 4, 60, len(slices))
+        avi("hf_mt_%s.avi" % predict, b"HYMT", 320, 240, struct.unpack("<H", plain[at + 14:at + 16])[0], plain[at + 40:at + room], [frame] * 2)
 
 
 os.makedirs(OUT, exist_ok=True)

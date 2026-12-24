@@ -33,6 +33,11 @@ if have_ffmpeg; then
     check "fixes: MagicYUV with a wrong slice height is refused" fails_saying "did not decode" $A decode $FX/slices.avi
     python3 damaged_make.py huff $FX/low.avi
     check "fixes: HuffYUV too low for its predictor is refused" fails_saying "is not decoded" $A decode $FX/low.avi
+    if ! on_mac; then
+        python3 damaged_make.py hevc $FX/whole265.mp4 $FX/damaged265.mp4
+        check "fixes: damaged HEVC keeps showing the last good picture and does not start over for every one after it" python3 damaged_make.py held $A $FX/whole265.mp4 $FX/damaged265.mp4 --software
+        check "fixes: the same through the system's decoder first" python3 damaged_make.py held $A $FX/whole265.mp4 $FX/damaged265.mp4
+    fi
     decoded_bytes() { [ "$($FFMPEG -nostdin -v error -i "$1" -f s16le - | wc -c | tr -d ' ')" = "$2" ]; }
     stated_length() { [ "$($FFPROBE -v error -show_entries format=duration -of csv=p=0 "$1" 2> /dev/null)" = "$2" ]; }
     loudness_order() { python3 -c 'import sys, numpy; d = numpy.frombuffer(sys.stdin.buffer.read(), "<f4"); n = int(sys.argv[1]); f = d[:len(d) // n * n].reshape(-1, n); print(*numpy.argsort(numpy.abs(f[len(f) // 4:len(f) * 3 // 4]).max(axis=0)))' "$1"; }

@@ -179,6 +179,7 @@ struct VideoDecoder::Impl {
     uint32_t next = kNone;
     uint32_t last = kNone;
     uint32_t from = kNone;
+    uint32_t until = 0;
     int64_t kept = INT64_MIN;
     Unreferenced unreferenced;
     struct Job {
@@ -216,6 +217,7 @@ struct VideoDecoder::Impl {
     uint32_t heldFrom = kNone;
     uint32_t backKeys = 0;
     uint32_t hopeless = kNone;
+    bool trying = false;
 
     ~Impl() {
         if (worker.joinable()) {
@@ -277,6 +279,25 @@ struct VideoDecoder::Impl {
         soft->reset();
         backend = soft->name();
         next = kNone;
+    }
+
+    std::vector<uint32_t> gaps(uint32_t index, uint32_t most) {
+        std::vector<uint32_t> out;
+        const uint32_t key = keyFor(list[index].first);
+        const bool pairs = !soft->weavesFields();
+        std::lock_guard<std::mutex> hold(lock);
+        for (uint32_t i = index + 1; i < list.size() && i - index <= most; ++i) {
+            const uint32_t a = list[i].first, b = list[i].second == kNone ? a : list[i].second;
+            if (std::min(a, b) < from || std::max(a, b) >= until || keyFor(a) != key) break;
+            if (!ready.count(track->samples[a].pts) || (pairs && !ready.count(track->samples[b].pts))) out.push_back(i);
+        }
+        return out;
+    }
+
+    void lose(uint32_t index, const std::vector<uint32_t>& more) {
+        if (lost.size() < list.size()) lost.resize(list.size(), false);
+        lost[index] = true;
+        for (uint32_t i : more) lost[i] = true;
     }
 
     bool damaged(uint32_t index) const { return hopeless != kNone && (index > hopeless ? index - hopeless : hopeless - index) <= kSameDamage; }
@@ -411,6 +432,7 @@ struct VideoDecoder::Impl {
     }
 
     void settle(int64_t pts, int64_t later) {
+        until = 0;
         std::unique_lock<std::mutex> hold(lock);
         arrived.wait(hold, [&] { return halted || (ready.count(pts) && ready.count(later)) || (jobs.empty() && !busy); });
         if (halted || (ready.count(pts) && ready.count(later))) return;
@@ -420,6 +442,7 @@ struct VideoDecoder::Impl {
             if (has(pts) && has(later)) return;
         }
         soft->drain([&](const Picture& p) { store(p); });
+        if (next != kNone && !halted) until = next;
         if (!soft->drainKeepsState()) {
             soft->reset();
             next = kNone;
@@ -698,23 +721,35 @@ Frame VideoDecoder::frame(uint32_t index) {
         const bool refused = d.failed;
         const uint32_t ahead = d.ahead;
         auto again = d.spare;
+        const std::vector<uint32_t> more = refused ? std::vector<uint32_t>() : d.gaps(index, kSameDamage);
+        const std::vector<bool> lost = d.lost;
+        const Frame held = d.held;
+        const uint32_t heldFrom = d.heldFrom;
         std::unique_ptr<SoftDecoder> parked;
         if (d.swap(&parked)) {
+            d.trying = !refused;
             Frame other = frame(index);
+            d.trying = false;
             const bool gone = index < d.lost.size() && d.lost[index];
             if (!refused && (gone || d.halted)) {
                 d.resume(std::move(parked));
-                if (gone) d.hopeless = index;
                 d.spare = std::move(again);
                 d.ahead = ahead;
+                d.lost = lost;
+                d.held = held;
+                d.heldFrom = heldFrom;
+                if (gone) {
+                    d.hopeless = index;
+                    d.lose(index, more);
+                    return d.concealed(*this, index);
+                }
             }
             return other;
         }
     }
     if (!image) {
-        if (d.lost.size() < d.list.size()) d.lost.resize(d.list.size(), false);
-        d.lost[index] = true;
-        return d.concealed(*this, index);
+        d.lose(index, d.gaps(index, d.spare ? kSameDamage : kNone));
+        return d.trying ? Frame() : d.concealed(*this, index);
     }
     d.kept = d.floor;
     const Picture& p = image->picture;

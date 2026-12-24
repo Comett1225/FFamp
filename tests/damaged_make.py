@@ -91,5 +91,27 @@ def lpcm(target, wave):
     open(wave, "wb").write(b"".join(struct.pack("<f", v / 524288) for v in pcm))
 
 
+def hevc(clean, target):
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-frames:v", "90", "-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:keyint=90:min-keyint=90:scenecut=0:no-wpp=1:slices=1:bframes=0", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", clean)
+    data = bytearray(open(clean, "rb").read())
+    packets = subprocess.run([os.environ.get("FFPROBE", "ffprobe"), "-v", "error", "-select_streams", "v", "-show_entries", "packet=pos,size", "-of", "csv=p=0", clean], check=True, capture_output=True, text=True).stdout.split()
+    size, at = (int(value) for value in packets[40].strip(",").split(",")[:2])
+    data[at + size // 3:at + size * 2 // 3] = bytes(size * 2 // 3 - size // 3)
+    open(target, "wb").write(data)
+
+
+def held(tool, clean, target, *more):
+    def pictures(name, *extra):
+        shown = subprocess.run([tool, "frames", name, "--list", ",".join(map(str, range(90))), *extra], capture_output=True)
+        size = 640 * 360 * 3 // 2
+        fed = sum(int(line.split()[5]) for line in shown.stderr.decode().splitlines() if line.startswith("seek "))
+        return [shown.stdout[i:i + size] for i in range(0, len(shown.stdout), size)], fed
+    whole, damaged = pictures(clean, "--software")[0], pictures(target, *more)
+    first = next(i for i in range(90) if damaged[0][i] != whole[i])
+    back = [i for i in range(first, 90) if damaged[0][i] in whole[:first - 1]]
+    print(len(damaged[0]), "pictures, damaged from", first, "stepping back at", back, "samples fed", damaged[1])
+    sys.exit(0 if len(damaged[0]) == 90 and first > 5 and not back and damaged[1] < 600 else 1)
+
+
 if __name__ == "__main__":
-    {"flv": flv, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm}[sys.argv[1]](*sys.argv[2:])
+    {"flv": flv, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])

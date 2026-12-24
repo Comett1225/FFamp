@@ -893,7 +893,7 @@ struct Stream {
         f.channels = (disc[5] & 7) + 1;
         f.rate = rates[disc[5] >> 4 & 3];
         f.samples = 960;
-        f.bytes = uint32_t(f.samples) * uint32_t(f.channels * bits / 8);
+        f.bytes = uint32_t(f.samples) * uint32_t(f.channels * bits) / 8;
         f.codec = fourcc("lpcm");
         if (track.samples.empty()) {
             track.bits = bits == 16 ? 16 : 24;
@@ -977,7 +977,7 @@ struct Stream {
     void finish() {
         if (flavor == Flavor::BluPcm) finishPcm(position);
         if (flavor == Flavor::DvdPcm && remaining) {
-            const uint32_t block = frame.bytes / frame.samples * 4;
+            const uint32_t block = frame.bytes * 4 / frame.samples;
             const uint32_t blocks = uint32_t((frame.bytes - remaining) / block);
             frame.bytes = blocks * block;
             frame.samples = blocks * 4;
@@ -1478,8 +1478,9 @@ protected:
         shared->places.push_back(std::move(s.where));
         shared->flavors.push_back(s.flavor);
         Track& kept = shared->list.back();
+        if (s.flavor != Flavor::TrueHd) return;
         std::vector<uint8_t> unit(kept.samples[0].size);
-        if (s.flavor == Flavor::TrueHd && unit.size() >= 28 && read(kept, 0, unit.data())) kept.channels = std::clamp(mlpChannels(unit.data() + 4), 1, 8);
+        if (unit.size() >= 28 && read(kept, 0, unit.data())) kept.channels = std::clamp(mlpChannels(unit.data() + 4), 1, 8);
     }
 };
 

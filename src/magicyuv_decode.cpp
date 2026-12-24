@@ -130,7 +130,7 @@ struct MagicDecoder : SoftDecoder {
         if (!layout || header < 32 || header >= size || !width || !height || width > 32768 || height > 32768 || le32(data + 24) != width || !tall || (tall & ((1u << layout->shiftY) - 1))) return false;
         const int planes = layout->planes, bits = layout->bits, back = data[12] & 2 ? 2 : 1;
         const uint32_t rows = std::min(tall, height);
-        const size_t count = (height + tall - 1) / tall, lists = count * size_t(planes);
+        const size_t count = (height + rows - 1) / rows, lists = count * size_t(planes);
         if (size - 36 <= lists * 5 || (rows >> layout->shiftY) < uint32_t(back)) return false;
         const int w = int(width), h = int(height), cw = planes == 1 ? (w + 1) / 2 : (w + (1 << layout->shiftX) - 1) >> layout->shiftX, ch = planes == 1 ? (h + 1) / 2 : (h + (1 << layout->shiftY) - 1) >> layout->shiftY;
         std::vector<size_t> starts(lists);

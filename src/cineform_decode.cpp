@@ -213,7 +213,7 @@ struct CineformDecoder : SoftDecoder {
         }
         if (job.difference) {
             for (int y = 0; y < band.height; ++y) {
-                int16_t* row = band.data.data() + size_t(y) * size_t(band.width);
+                int16_t* row = band.data.data() + size_t(y) * size_t(band.stride);
                 for (int x = 1; x < band.width; ++x) row[x] = int16_t(row[x] + row[x - 1]);
             }
         }
@@ -322,7 +322,7 @@ struct CineformDecoder : SoftDecoder {
             if (transform != 0 || layout == 2) return false;
             if (marker) {
                 const int w = c.widths[0][0], h = c.heights[0][0];
-                if (w < 3 || h < 3 || size_t(w) * size_t(h) * 2 > size - at) return false;
+                if (w < 3 || h < 3 || uint64_t(w) * uint64_t(h) * 2 > size - at) return false;
                 if (!begun) {
                     begun = true;
                     width = frameWidth ? frameWidth : width ? width : w * 8;
@@ -444,7 +444,7 @@ struct CineformDecoder : SoftDecoder {
     }
 
     bool woven(int index, const Band& low, const Band& side, const Band& down, const Band& both, int w, int h) {
-        const int plane = slot(index), across = std::min(int(out.stride(plane) / 2), 2 * w), high = shown;
+        const int plane = slot(index), across = std::min(int(out.stride(plane) / 2), 2 * w), high = shown, top = (1 << bits) - 1;
         rows(h, [&](int y, std::vector<int16_t>& line) {
             if (2 * y >= high) return;
             int16_t *a = line.data(), *b = a + 2 * w;
@@ -453,8 +453,8 @@ struct CineformDecoder : SoftDecoder {
             uint16_t* even = out.wide(plane, 2 * y);
             uint16_t* odd = 2 * y + 1 < high ? out.wide(plane, 2 * y + 1) : nullptr;
             for (int x = 0; x < across; ++x) {
-                even[x] = uint16_t(std::clamp<int>(int16_t((a[x] - b[x]) / 2), 0, 1023));
-                if (odd) odd[x] = uint16_t(std::clamp<int>(int16_t((a[x] + b[x]) / 2), 0, 1023));
+                even[x] = uint16_t(std::clamp<int>(int16_t((a[x] - b[x]) / 2), 0, top));
+                if (odd) odd[x] = uint16_t(std::clamp<int>(int16_t((a[x] + b[x]) / 2), 0, top));
             }
         }, w);
         return true;

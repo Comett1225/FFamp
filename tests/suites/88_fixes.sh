@@ -22,7 +22,17 @@ check "fixes: a clip mirrored left to right stays upright" turned 0 -1 0 0 1
 check "fixes: a clip mirrored top to bottom is turned by 180" turned 180 1 0 0 -1
 check "fixes: a mirrored portrait clip is turned by 90" turned 90 0 1 1 0
 check "fixes: a clip turned by 180 without a mirror still is" turned 180 -1 0 0 -1
+python3 damaged_make.py order $FX/order.h264
+check "fixes: H.264 with an impossible picture order length is refused at once" fails_saying "not recognised" perl -e 'alarm 10; exec @ARGV' $A decode $FX/order.h264
+python3 damaged_make.py lpcm $FX/mono20.mpg $FX/mono20.f32
+check "fixes: 20-bit mono DVD sound comes out sample for sample" eval '$A adecode $FX/mono20.mpg 2> /dev/null | cmp -s - $FX/mono20.f32'
 if have_ffmpeg; then
+    python3 damaged_make.py flv $FX/headers.flv
+    check "fixes: an FLV that changes its header 4097 times decodes" eval '[ $($A decode $FX/headers.flv 2> /dev/null | wc -c) = 6144 ]'
+    python3 damaged_make.py magic $FX/slices.avi
+    check "fixes: MagicYUV with a wrong slice height is refused" fails_saying "did not decode" $A decode $FX/slices.avi
+    python3 damaged_make.py huff $FX/low.avi
+    check "fixes: HuffYUV too low for its predictor is refused" fails_saying "is not decoded" $A decode $FX/low.avi
     decoded_bytes() { [ "$($FFMPEG -nostdin -v error -i "$1" -f s16le - | wc -c | tr -d ' ')" = "$2" ]; }
     stated_length() { [ "$($FFPROBE -v error -show_entries format=duration -of csv=p=0 "$1" 2> /dev/null)" = "$2" ]; }
     loudness_order() { python3 -c 'import sys, numpy; d = numpy.frombuffer(sys.stdin.buffer.read(), "<f4"); n = int(sys.argv[1]); f = d[:len(d) // n * n].reshape(-1, n); print(*numpy.argsort(numpy.abs(f[len(f) // 4:len(f) * 3 // 4]).max(axis=0)))' "$1"; }

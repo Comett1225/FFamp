@@ -192,6 +192,7 @@ struct HuffyuvDecoder : SoftDecoder {
             if (!yuv && predictor == Median) return false;
             if (width < 4) return false;
         }
+        if (width > 32768 || height > 32768 || (version <= 2 && shiftY && predictor == Median && height < (interlaced ? 6 : 4))) return false;
         if (chroma && ((width & ((1 << shiftX) - 1)) || (height & ((1 << shiftY) - 1)))) return false;
         if (version < 2) return classicTables();
         View v{extra.data() + 4, extra.size() - 4};

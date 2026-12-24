@@ -453,7 +453,7 @@ private:
         uint64_t unit = 0;
         for (const Segment& s : segments)
             if (s.unit && (s.body == e.body || !s.body || !e.body)) unit = s.unit;
-        if (unit && clip.size >= unit * 2 && clip.size / unit < (1u << 26)) {
+        if (unit >= 32 && clip.size / 2 >= unit && clip.size / unit < (1u << 22)) {
             e.pieces.clear();
             for (uint64_t at = 0; at + unit <= clip.size; at += unit) e.pieces.push_back({clip.at + at, unit, pictureType(e.codec, clip.at + at, unit)});
         } else if (entries.size() > 1) {

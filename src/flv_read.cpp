@@ -250,11 +250,12 @@ private:
         if (t.codec == fourcc("fLaC") && config.size() >= 42 && memcmp(config.data(), "fLaC", 4) == 0) config.erase(config.begin(), config.begin() + 8);
         if (t.codec == fourcc("fLaC") && config.size() > 34) config.resize(34);
         auto known = std::find(lane.configs.begin(), lane.configs.end(), config);
-        current(lane) = uint32_t(known - lane.configs.begin());
+        const uint32_t place = uint32_t(known - lane.configs.begin());
         if (known == lane.configs.end()) {
             if (lane.configs.size() >= 4096) return;
             lane.configs.push_back(config);
         }
+        current(lane) = place;
         t.configType = type;
     }
 

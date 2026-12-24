@@ -14,7 +14,7 @@ namespace {
 using namespace absent;
 using cli::specOf;
 
-std::atomic<int> packetsRead{0}, packetsDecoded{0};
+std::atomic<int> packetsDecoded{0};
 std::atomic<int> deadAfter{-1};
 std::atomic<int> pause{0};
 
@@ -41,12 +41,12 @@ struct HurtReader : Reader {
     std::vector<Track> list;
     int hurt = -1;
     int most = 0;
+    const VideoDecoder* decoder = nullptr;
 
     const char* format() const override { return "hurt"; }
     const std::vector<Track>& tracks() const override { return list; }
     bool read(const Track& track, uint32_t index, uint8_t* out) override {
-        ++packetsRead;
-        most = std::max(most, packetsRead - packetsDecoded);
+        if (decoder) most = std::max(most, int(decoder->fed()) - packetsDecoded);
         if (!inner->read(track, index, out)) return false;
         if (int(index) == hurt) memset(out, 0, track.samples[index].size);
         return true;
@@ -65,7 +65,7 @@ std::unique_ptr<HurtReader> open(const std::string& path, int hurt) {
     if (!video) return nullptr;
     reader->list = {*video};
     reader->hurt = hurt;
-    packetsRead = packetsDecoded = 0;
+    packetsDecoded = 0;
     return reader;
 }
 
@@ -124,7 +124,8 @@ bool bounded(const std::string& fixture) {
     for (Sample& s : track.samples) s.sync = &s == &track.samples[0];
     auto decoder = VideoDecoder::open(*reader, track);
     if (!decoder || decoder->frames() < 60) return false;
-    packetsRead = packetsDecoded = 0;
+    packetsDecoded = int(decoder->fed());
+    reader->decoder = decoder.get();
     pause = 1;
     const bool ok = bool(decoder->frame(decoder->frames() - 1));
     pause = 0;

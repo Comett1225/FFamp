@@ -97,6 +97,13 @@ bool h264Layout(const std::vector<uint8_t>& config, H264Layout& layout);
 int h264FieldOf(const H264Layout& layout, const uint8_t* sample, size_t size, uint32_t& frameNumber, bool* unseen = nullptr);
 bool h264FieldKinds(Reader& file, const Track& track, const H264Layout& layout, std::vector<uint8_t>& kind, std::vector<uint32_t>& number);
 bool h264Intra(const H264Layout& layout, const uint8_t* sample, size_t size);
+
+struct Unreferenced {
+    int lengthSize = 0;
+    int layers = 0;
+    void read(uint32_t configType, const std::vector<uint8_t>& config);
+    bool operator()(const uint8_t* sample, size_t size) const;
+};
 bool shapeFromConfig(uint32_t configType, const std::vector<uint8_t>& config, StreamShape& shape);
 int mpegChroma(Reader& file, const Track& track);
 

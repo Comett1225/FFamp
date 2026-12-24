@@ -127,6 +127,7 @@ Environment variables for tests:
 | `FFAMP_OWN_H264` | FFamp's own H.264 decoder first, the system decoder behind it (Windows and Linux) |
 | `FFAMP_NO_SYSTEM_AUDIO` | no system sound decoder: FFamp's own decoders, the route Android takes (every desktop system) |
 | `FFAMP_FAIL_SYSTEM_VIDEO=N` | the system video decoder fails from its Nth sample, so the hand-over to the software decoder can be watched |
+| `FFAMP_D3D11VA`, `FFAMP_NO_D3D11VA` | HEVC through Direct3D 11 before Media Foundation, never (Windows) |
 | `FFAMP_NO_MEDIA_FOUNDATION`, `FFAMP_NO_GPU_DECODE`, `FFAMP_NO_VAAPI` | no Media Foundation (as on Windows N), Media Foundation without the GPU, no VA-API |
 
 ## Probe (stands in for ffprobe)

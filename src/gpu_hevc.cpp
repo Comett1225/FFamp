@@ -1,6 +1,10 @@
-#ifdef ABSENT_VAAPI
-#include "vaapi.h"
-#include "../nal.h"
+#if defined(ABSENT_VAAPI) || defined(_WIN32)
+#ifdef _WIN32
+#include "windows/d3d_video.h"
+#else
+#include "linux/vaapi.h"
+#endif
+#include "nal.h"
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -89,6 +93,7 @@ struct ShortRps {
     uint32_t used = 0;
     int negative = 0;
     int count = 0;
+    int from = 0;
 };
 
 struct Sps {
@@ -210,6 +215,7 @@ bool shortRps(BitReader& b, ShortRps& r, const Sps& s, int index, bool slice) {
         }
         r.count = k;
         r.negative = negative;
+        r.from = ref->count;
     } else {
         const uint32_t negative = b.ue(), positive = b.ue();
         if (negative >= 16 || positive >= 16) return false;
@@ -505,9 +511,12 @@ struct HevcDecoder : SoftDecoder {
     std::vector<VASliceParameterBufferHEVC> slices;
     std::vector<std::pair<const uint8_t*, size_t>> chunks;
 
-    const char* name() const override { return "vaapi"; }
+    const char* name() const override { return VaSession::kName; }
+
+    bool drain(const PictureSink& sink) override { return session.flush(sink); }
 
     void reset() override {
+        session.forget();
         dpb.clear();
         slices.clear();
         chunks.clear();
@@ -781,7 +790,7 @@ struct HevcDecoder : SoftDecoder {
         return 0;
     }
 
-    bool begin(int type, int tid) {
+    bool begin(int type, int tid, const PictureSink& sink) {
         const std::shared_ptr<const Pps>& p = ppsList[sh.pps];
         if (p->sps != sps) {
             dpb.clear();
@@ -791,11 +800,11 @@ struct HevcDecoder : SoftDecoder {
         const Sps& s = *sps;
         if (s.chroma != 1 || (s.bits != 8 && s.bits != 10)) return false;
         const bool deep = s.bits > 8;
-        const int count = std::max(17, s.maxDec + 2);
+        const int count = VaSession::pictures(s.maxDec);
         if (!session.ready() || s.width != session.width() || s.height != session.height() || deep != session.tenBit() || count > pool) {
             dpb.clear();
             pool = 0;
-            if (!session.open(deep ? VAProfileHEVCMain10 : VAProfileHEVCMain, s.width, s.height, deep, count)) return false;
+            if (!session.flush(sink) || !session.open(deep ? VAProfileHEVCMain10 : VAProfileHEVCMain, s.width, s.height, deep, count)) return false;
             pool = count;
         }
         const bool irap = type >= 16 && type <= 23;
@@ -892,6 +901,15 @@ struct HevcDecoder : SoftDecoder {
         pic.pps_tc_offset_div2 = int8_t(p->tc / 2);
         pic.num_extra_slice_header_bits = uint8_t(p->extraBits);
         pic.st_rps_bits = !sh.rpsFromSps && sh.hasRps ? uint32_t(sh.rpsBits) : 0;
+#ifdef _WIN32
+        pic.reference_deltas = !sh.rpsFromSps && sh.hasRps ? uint8_t(sh.rps.from) : 0;
+        memset(pic.reference_sets, 0xFF, sizeof(pic.reference_sets));
+        const int order[3] = {kBefore, kAfter, kLong};
+        for (int k = 0; k < 3; ++k) {
+            if (sets[order[k]].size() > 8) return false;
+            for (size_t i = 0; i < sets[order[k]].size(); ++i) pic.reference_sets[k][i] = indexOf(sets[order[k]][i]);
+        }
+#endif
 
         const Lists* l = p->scaling ? &p->list : s.scaling ? &s.list : nullptr;
         matrix = l != nullptr;
@@ -1034,7 +1052,7 @@ struct HevcDecoder : SoftDecoder {
             skipping = (type == 8 || type == 9) && noRasl;
             if (skipping) return true;
             ok = finish(stamp, sink);
-            if (!begin(type, tid)) {
+            if (!begin(type, tid, sink)) {
                 skipping = true;
                 return false;
             }
@@ -1079,7 +1097,7 @@ struct HevcDecoder : SoftDecoder {
 
 }
 
-std::unique_ptr<SoftDecoder> openVaapiHevc(const std::vector<uint8_t>& config, std::string* error) {
+std::unique_ptr<SoftDecoder> openGpuHevc(const std::vector<uint8_t>& config, std::string* error) {
     auto fail = [&](const char* text) -> std::unique_ptr<SoftDecoder> {
         if (error) *error = text;
         return nullptr;
@@ -1116,7 +1134,7 @@ std::unique_ptr<SoftDecoder> openVaapiHevc(const std::vector<uint8_t>& config, s
     if (!sps || sps->chroma != 1 || sps->bits != info.bitDepth) return fail("the HEVC configuration is not readable");
     const bool deep = sps->bits > 8;
     const VAProfile profile = deep ? VAProfileHEVCMain10 : VAProfileHEVCMain;
-    const int count = std::max(17, sps->maxDec + 2);
+    const int count = VaSession::pictures(sps->maxDec);
     if (!vaDecodes(profile) || !decoder->session.open(profile, sps->width, sps->height, deep, count)) return fail("the GPU does not decode this HEVC profile");
     decoder->pool = count;
     return decoder;

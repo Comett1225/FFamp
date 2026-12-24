@@ -180,6 +180,7 @@ struct VideoDecoder::Impl {
     uint32_t last = kNone;
     uint32_t from = kNone;
     int64_t kept = INT64_MIN;
+    Unreferenced unreferenced;
     struct Job {
         std::vector<uint8_t> bytes;
         std::vector<uint8_t> mask;
@@ -435,6 +436,7 @@ struct VideoDecoder::Impl {
         job.bytes.resize(s.size);
         job.stamp = s.pts;
         if (!file->read(*track, index, job.bytes.data())) return false;
+        if (keep && s.pts < floor && unreferenced(job.bytes.data(), job.bytes.size())) return true;
         if (softMask) file->readAlpha(*track, index, job.mask);
         ++fed;
         if (!queue) return decodeSoft(job);
@@ -548,6 +550,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
         }
     }
     d.keys = track.syncs;
+    d.unreferenced.read(track.configType, config);
     H264Layout layout;
     if (h264 && h264Layout(config, layout) && layout.fields) d.pairFields(layout);
     if (d.list.empty()) {

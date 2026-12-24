@@ -297,6 +297,7 @@ struct VideoDecoder::Impl {
     uint32_t next = kNone;
     uint32_t last = kNone;
     int64_t kept = INT64_MIN;
+    Unreferenced unreferenced;
     struct Job {
         std::vector<uint8_t> bytes;
         std::vector<uint8_t> mask;
@@ -678,6 +679,7 @@ struct VideoDecoder::Impl {
         job.bytes.resize(s.size);
         job.stamp = s.pts;
         if (!file->read(*track, index, job.bytes.data())) return false;
+        if (keep && s.pts < floor && unreferenced(job.bytes.data(), job.bytes.size())) return true;
         if (softMask) file->readAlpha(*track, index, job.mask);
         ++fed;
         if (!queue) return decodeSoft(job);
@@ -729,6 +731,10 @@ struct VideoDecoder::Impl {
         if (CMBlockBufferCreateWithMemoryBlock(nullptr, nullptr, s.size, nullptr, nullptr, 0, s.size, kCMBlockBufferAssureMemoryNowFlag, &block) != noErr) return false;
         char* bytes = nullptr;
         bool ok = CMBlockBufferGetDataPointer(block, 0, nullptr, nullptr, &bytes) == noErr && file->read(*track, index, reinterpret_cast<uint8_t*>(bytes));
+        if (ok && keep && !resetNext && s.pts < floor && unreferenced(reinterpret_cast<uint8_t*>(bytes), s.size)) {
+            CFRelease(block);
+            return true;
+        }
         CMSampleBufferRef sample = nullptr;
         if (ok) {
             CMSampleTimingInfo timing;
@@ -884,6 +890,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
         }
     }
     d.keys = track.syncs;
+    d.unreferenced.read(track.configType, config);
     if (h264 && h264Layout(config, d.layout) && d.layout.fields) d.pairFields(d.layout);
     if (d.list.empty()) {
         d.list.reserve(track.order.size());

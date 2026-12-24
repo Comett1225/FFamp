@@ -14,7 +14,7 @@ for target in open packets probe audio video resample mpeg4 vc1 msmpeg4; do
     [ $target = resample ] && { mkdir -p $FZ/resample_seeds; seeds=$FZ/resample_seeds; }
     [ $target = vc1 ] && seeds="$seeds fixtures/fuzz/vc1"
     [ $target = msmpeg4 ] && seeds="$seeds fixtures/fuzz/msmpeg4"
-    [ $target = resample ] || check "$target: every committed fixture goes through" env TMPDIR=$FZ ../build/fuzz_$target $FZ/seeds/*
+    [ $target = resample ] || check "$target: every committed fixture goes through" env TMPDIR=$FZ ../build/fuzz_$target -rss_limit_mb=2048 $FZ/seeds/*
     mkdir -p $FZ/$target
     check "$target: ${FUZZ_BURST:-3} s of mutated inputs, no crash, hang or memory blow-up" env TMPDIR=$FZ ../build/fuzz_$target -seed=7 -max_total_time=${FUZZ_BURST:-3} -corpus_limit_mb=0 -rss_limit_mb=2048 -artifact_prefix=$FZ/ $FZ/$target $seeds
 done 2> $FZ/log.txt

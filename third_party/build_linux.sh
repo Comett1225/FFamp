@@ -70,6 +70,7 @@ fetch https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.ta
 with_cmake -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DSVT_AV1_LTO=OFF
 
 fetch https://github.com/strukturag/libde265/archive/refs/tags/v1.1.3.tar.gz 189baa08fd6d2dd34db099de411bd6b2e6bd5eb88e81236a3d0fa3826b9715c4 de265 libde265-v1.1.3.tar.gz
+sed -i 's/get_SliceHeader(xC,yC)->SliceAddrRS/get_SliceHeader(xC<<sps->get_chroma_shift_W(cIdx),yC<<sps->get_chroma_shift_H(cIdx))->SliceAddrRS/' libde265/sao.cc
 with_cmake -DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF
 
 fetch https://downloads.sourceforge.net/project/opencore-amr/opencore-amr/opencore-amr-0.1.6.tar.gz 483eb4061088e2b34b358e47540b5d495a96cd468e361050fae615b1809dc4a1 amr opencore-amr-0.1.6.tar.gz

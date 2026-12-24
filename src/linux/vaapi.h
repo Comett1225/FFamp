@@ -40,6 +40,8 @@ inline bool d3d12Wrong(bool deep, int width, int height) { return vaapi() && vaa
 
 class VaSession {
 public:
+    static constexpr const char* kName = "vaapi";
+    static int pictures(int most) { return most + 2 > 17 ? most + 2 : 17; }
     explicit VaSession(const std::function<bool(int64_t)>* wanted = nullptr) : wanted(wanted) {}
     ~VaSession() { close(); }
     bool open(VAProfile profile, int width, int height, bool deep, int count);
@@ -53,6 +55,8 @@ public:
     bool param(VABufferType type, const void* data, size_t size);
     bool slice(const void* params, size_t size, const uint8_t* data, size_t length);
     bool submit(VASurfaceID target);
+    bool flush(const PictureSink&) { return true; }
+    void forget() {}
     bool hand(VASurfaceID surface, int width, int height, int64_t stamp, const Color& color, const PictureSink& sink, int left = 0, int top = 0);
 
 private:
@@ -75,6 +79,6 @@ private:
 std::unique_ptr<SoftDecoder> openVaapiVp9(const StreamShape& shape, int width, int height, std::string* error);
 std::unique_ptr<SoftDecoder> openVaapiAv1(const std::vector<uint8_t>& config, const StreamShape& shape, int width, int height, std::string* error);
 std::unique_ptr<SoftDecoder> openVaapiH264(const std::vector<uint8_t>& config, std::string* error);
-std::unique_ptr<SoftDecoder> openVaapiHevc(const std::vector<uint8_t>& config, std::string* error);
+std::unique_ptr<SoftDecoder> openGpuHevc(const std::vector<uint8_t>& config, std::string* error);
 
 }

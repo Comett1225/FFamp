@@ -255,7 +255,7 @@ std::unique_ptr<SoftDecoder> openVaapi(const Track& track, const std::vector<uin
     }
     std::string why;
     std::unique_ptr<SoftDecoder> decoder = h264 ? openVaapiH264(config, &why)
-        : hevc ? openVaapiHevc(config, &why)
+        : hevc ? openGpuHevc(config, &why)
         : vp9 ? openVaapiVp9(shape, track.width, track.height, &why)
         : openVaapiAv1(config, shape, track.width, track.height, &why);
     if (!decoder && error) *error = "VA-API: " + why;

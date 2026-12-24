@@ -365,6 +365,55 @@ bool h264Intra(const H264Layout& layout, const uint8_t* sample, size_t size) {
     return false;
 }
 
+void Unreferenced::read(uint32_t configType, const std::vector<uint8_t>& config) {
+    H264Layout avc;
+    if (configType == fourcc("avcC") && h264Layout(config, avc) && !avc.fields) lengthSize = avc.lengthSize;
+    if (configType != fourcc("hvcC") || config.size() < 23) return;
+    int most = (config[21] >> 3) & 7;
+    size_t at = 23;
+    for (int array = 0; array < config[22]; ++array) {
+        if (config.size() - at < 3) return;
+        const int type = config[at] & 63, count = (config[at + 1] << 8) | config[at + 2];
+        at += 3;
+        for (int i = 0; i < count; ++i) {
+            if (config.size() - at < 2) return;
+            const size_t length = (size_t(config[at]) << 8) | config[at + 1];
+            at += 2;
+            if (length > config.size() - at) return;
+            if (type == 33 && length > 2) {
+                most = std::max(most, ((config[at + 2] >> 1) & 7) + 1);
+                lengthSize = (config[21] & 3) + 1;
+            }
+            at += length;
+        }
+    }
+    layers = most;
+}
+
+bool Unreferenced::operator()(const uint8_t* sample, size_t size) const {
+    if (!lengthSize) return false;
+    bool picture = false;
+    size_t at = 0;
+    while (size - at > size_t(lengthSize)) {
+        size_t length = 0;
+        for (int i = 0; i < lengthSize; ++i) length = (length << 8) | sample[at++];
+        if (length < 2 || length > size - at) return false;
+        const uint8_t first = sample[at], second = sample[at + 1];
+        at += length;
+        if (!layers) {
+            const int type = first & 31;
+            if (type == 1 && !(first & 0x60)) picture = true;
+            else if (type != 6 && type != 9 && type != 12) return false;
+            continue;
+        }
+        const int type = (first >> 1) & 63;
+        if ((first & 1) || (second >> 3)) continue;
+        if (type < 15 && !(type & 1) && (second & 7) == layers) picture = true;
+        else if (type != 35 && type < 38) return false;
+    }
+    return picture && at == size;
+}
+
 int h264FieldOf(const H264Layout& layout, const uint8_t* sample, size_t size, uint32_t& frameNumber, bool* unseen) {
     bool top = false, bottom = false, whole = false;
     size_t at = 0;

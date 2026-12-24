@@ -1,5 +1,6 @@
 #include "../nal.h"
 #include "../soft_video.h"
+#include "d3d_video.h"
 #include "mf.h"
 #include <d3d11_4.h>
 #include <algorithm>
@@ -626,10 +627,14 @@ std::unique_ptr<SoftDecoder> openPlatformVideo(const Track& track, const std::ve
     const bool hevc = track.configType == fourcc("hvcC");
     const bool mpeg = track.codec == fourcc("mp1v") || track.codec == fourcc("mp2v");
     if (!hevc && !mpeg && track.configType != fourcc("avcC")) return nullptr;
-    if (!mediaFoundation()) {
-        if (error) *error = "Media Foundation is not available on this system";
-        return nullptr;
-    }
+    auto direct = [&](const std::string& why) -> std::unique_ptr<SoftDecoder> {
+        std::string other;
+        auto decoder = hevc && d3dEnabled() && !std::getenv("FFAMP_NO_D3D11VA") ? openGpuHevc(config, &other) : nullptr;
+        if (!decoder && error) *error = other.empty() ? why : why + "; Direct3D 11: " + other;
+        return decoder;
+    };
+    if (std::getenv("FFAMP_D3D11VA")) if (auto first = direct("")) return first;
+    if (!mediaFoundation()) return direct("Media Foundation is not available on this system");
     const VideoInfo info = mpeg ? VideoInfo() : videoInfo(track.configType, config);
     std::string why;
     if (track.width < 64 || track.height < 64) return nullptr;
@@ -664,8 +669,7 @@ std::unique_ptr<SoftDecoder> openPlatformVideo(const Track& track, const std::ve
         why = decoder->failure;
         if (!useGpu) break;
     }
-    if (error) *error = "Media Foundation: " + why;
-    return nullptr;
+    return direct("Media Foundation: " + why);
 }
 
 bool videoEncoderMft(bool hevc, bool hardwareOnly) {

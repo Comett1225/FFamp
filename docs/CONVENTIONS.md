@@ -340,6 +340,9 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   earlier, at the first I picture on the way, so the refresh is complete before the asked frame (x264's recovery count can be longer
   than one key interval: 31 pictures at keyint 30), and when that start is a P picture too it gets no reset and the file's first key frame, an I
   picture, is fed before it, so VideoToolbox has a picture to refer to until the refresh replaces it.
+- On the way to the asked frame, a jump does not decode the pictures no other picture refers to (`Unreferenced`): H.264 pictures whose
+  slices all have `nal_ref_idc` 0 (not in streams with fields), HEVC sub-layer non-reference pictures of the highest temporal layer.
+  Straight decoding still decodes every picture.
 - A frame that never arrives after a jump is asked for again from up to three key frames earlier, but only when no earlier picture came
   out since the decoder started: a decoder that already showed pictures before it is past its recovery, so the frame is damaged and
   decoding the groups before it again (up to ten of them) would only hold up playback.
@@ -689,6 +692,11 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   allows (35,651,584 samples, 16,888 a side; the profile, chroma format and bit depths come from `hvcC`). Media Foundation accepts
   every HEVC and MPEG-2 stream and then hangs (GPU), waits forever in its drain or gives no pictures (software) on HEVC 4:2:2, 4:4:4,
   monochrome, 12-bit and larger pictures and on MPEG-2 4:2:2, so those go to libde265 and FFamp's MPEG-1/2 decoder from the start.
+- HEVC on Windows without Microsoft's HEVC Video Extensions: Media Foundation then has no HEVC decoder although the graphics card has
+  one. `openPlatformVideo` asks the card itself through Direct3D 11 (`src/windows/d3d_video.cpp`, backend `d3d11va`, Main and Main 10,
+  144 pixels a side and up), after Media Foundation and before libde265. The stream is read by `src/gpu_hevc.cpp`, the same code
+  VA-API uses on Linux; `d3d_video.h` gives it a session with VA-API's names. `FFAMP_D3D11VA` puts it before Media Foundation (tests and
+  speed comparisons), `FFAMP_NO_D3D11VA` turns it off.
 - `encoders()` names the encoders `VideoEncoder` and `AacEncoder` really use, under FFmpeg's names for the same job where FFmpeg has
   one: `h264_videotoolbox` and `hevc_videotoolbox` on the Mac, `h264_mf` and `hevc_mf` on Windows (each only when the system has an
   encoder for that format; `hevc_mf` is marked `hardware` only when a hardware HEVC MFT exists, else it is a system software

@@ -95,6 +95,7 @@ fi
 
 if step de265; then
 fetch https://github.com/strukturag/libde265/archive/refs/tags/v1.1.3.tar.gz 189baa08fd6d2dd34db099de411bd6b2e6bd5eb88e81236a3d0fa3826b9715c4 de265 libde265-v1.1.3.tar.gz
+sed -i 's/get_SliceHeader(xC,yC)->SliceAddrRS/get_SliceHeader(xC<<sps->get_chroma_shift_W(cIdx),yC<<sps->get_chroma_shift_H(cIdx))->SliceAddrRS/' libde265/sao.cc
 with_cmake -DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF
 fi
 

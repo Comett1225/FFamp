@@ -220,7 +220,7 @@ Boost Software License 1.0 and `src/hap_decode.cpp` DXT block formulas under the
 - `src/h264/aarch64/videodsp_init.c`
 - `src/h264/aarch64/config.h`
 - `src/linux/vaapi_h264.cpp`
-- `src/linux/vaapi_hevc.cpp`
+- `src/gpu_hevc.cpp`
 - `src/linux/vaapi_vp9.cpp`
 - `src/linux/vaapi_av1.cpp`
 
@@ -244,10 +244,11 @@ Interfaces and helpers of the files above, written while porting them:
 
 ## LGPL libraries FFamp links
 
-`third_party/build_mac.sh`, `build_windows.sh` and `build_linux.sh` build these from their unchanged release archives, which
+`third_party/build_mac.sh`, `build_windows.sh` and `build_linux.sh` build these from their release archives, which
 carry their licences and notices; no file of them is stored in this repository. FFamp's code that calls them is its own
 (Apache-2.0).
 
 - LAME 4.0 (`libmp3lame`): GNU Library General Public License, version 2 or later. Called by `src/opt/mp3_write.cpp`.
 - mpg123 1.33.7 (`libmpg123`): GNU Lesser General Public License, version 2.1. Called by `src/opt/mpg123_decode.cpp`.
 - libde265 1.1.3: GNU Lesser General Public License, version 3 or later. Called by `src/opt/de265_decode.cpp`.
+  The build scripts change one line of `libde265/sao.cc`: the colour planes look up their own slice, not the one at half the position.

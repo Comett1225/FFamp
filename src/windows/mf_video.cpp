@@ -139,6 +139,8 @@ struct MfVideoDecoder : SoftDecoder {
     UINT32 frameHeight = 0;
     UINT32 cropX = 0;
     UINT32 cropY = 0;
+    int shownWidth = 0;
+    int shownHeight = 0;
     LONG pitch = 0;
     bool deep = false;
     bool providesSamples = false;
@@ -182,6 +184,9 @@ struct MfVideoDecoder : SoftDecoder {
                 const bool cropped = !mpeg && SUCCEEDED(type->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<UINT8*>(&area), sizeof(area), nullptr));
                 cropX = cropped ? std::min<UINT32>(UINT32(std::max<int>(0, area.OffsetX.value)), frameWidth) & ~1u : 0;
                 cropY = cropped ? std::min<UINT32>(UINT32(std::max<int>(0, area.OffsetY.value)), frameHeight) & ~1u : 0;
+                const bool larger = cropped && (area.Area.cx >= width + 16 || area.Area.cy >= height + 16);
+                shownWidth = larger ? int(area.Area.cx) : width;
+                shownHeight = larger ? int(area.Area.cy) : height;
                 UINT32 stride = 0;
                 pitch = SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride)) ? LONG(int32_t(stride)) : LONG(frameWidth) * (deep ? 2 : 1);
                 MFT_OUTPUT_STREAM_INFO info{};
@@ -230,8 +235,8 @@ struct MfVideoDecoder : SoftDecoder {
         Picture p;
         p.stamp = time;
         p.color = color;
-        p.width = std::min<int>(width, int(frameWidth - cropX));
-        p.height = std::min<int>(height, int(frameHeight - cropY));
+        p.width = std::min<int>(shownWidth, int(frameWidth - cropX));
+        p.height = std::min<int>(shownHeight, int(frameHeight - cropY));
         p.chromaWidth = (p.width + 1) / 2;
         p.chromaHeight = (p.height + 1) / 2;
         p.interleaved = true;

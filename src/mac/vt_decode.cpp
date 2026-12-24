@@ -54,7 +54,15 @@ OSType pixelFormat(const StreamShape& shape) {
     return (shape.bits > 8 ? deep : narrow)[full ? 1 : 0][chroma];
 }
 
-void streamColor(bool hevc, const std::vector<uint8_t>& c, Color& color) {
+CMVideoFormatDescriptionRef describeSets(bool hevc, const std::vector<const uint8_t*>& sets, const std::vector<size_t>& sizes, int lengthSize) {
+    CMVideoFormatDescriptionRef told = nullptr;
+    if (sets.size() < 2) return nullptr;
+    const OSStatus status = hevc ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(nullptr, sets.size(), sets.data(), sizes.data(), lengthSize, nullptr, &told)
+                                 : CMVideoFormatDescriptionCreateFromH264ParameterSets(nullptr, sets.size(), sets.data(), sizes.data(), lengthSize, &told);
+    return status == noErr ? told : nullptr;
+}
+
+bool streamColor(bool hevc, const std::vector<uint8_t>& c, Color& color, std::vector<std::vector<uint8_t>>& kept) {
     std::vector<const uint8_t*> sets;
     std::vector<size_t> sizes;
     auto list = [&](size_t& at, size_t count) {
@@ -69,7 +77,7 @@ void streamColor(bool hevc, const std::vector<uint8_t>& c, Color& color) {
     };
     int lengthSize = 4;
     if (hevc) {
-        if (c.size() < 23) return;
+        if (c.size() < 23) return false;
         lengthSize = (c[21] & 3) + 1;
         size_t at = 23;
         for (int n = 0; n < c[22] && at + 3 <= c.size(); ++n) {
@@ -78,7 +86,7 @@ void streamColor(bool hevc, const std::vector<uint8_t>& c, Color& color) {
             list(at, count);
         }
     } else {
-        if (c.size() < 7) return;
+        if (c.size() < 7) return false;
         lengthSize = (c[4] & 3) + 1;
         size_t at = 6;
         list(at, c[5] & 31);
@@ -87,11 +95,9 @@ void streamColor(bool hevc, const std::vector<uint8_t>& c, Color& color) {
             list(at, count);
         }
     }
-    if (sets.size() < 2) return;
-    CMVideoFormatDescriptionRef told = nullptr;
-    OSStatus status = hevc ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(nullptr, sets.size(), sets.data(), sizes.data(), lengthSize, nullptr, &told)
-                           : CMVideoFormatDescriptionCreateFromH264ParameterSets(nullptr, sets.size(), sets.data(), sizes.data(), lengthSize, &told);
-    if (status != noErr || !told) return;
+    CMVideoFormatDescriptionRef told = describeSets(hevc, sets, sizes, lengthSize);
+    if (!told) return false;
+    for (size_t i = 0; i < sets.size(); ++i) kept.emplace_back(sets[i], sets[i] + sizes[i]);
     auto text = [&](CFStringRef key, int (*convert)(CFStringRef)) {
         CFTypeRef value = CMFormatDescriptionGetExtension(told, key);
         return value && CFGetTypeID(value) == CFStringGetTypeID() ? convert(static_cast<CFStringRef>(value)) : 2;
@@ -102,6 +108,7 @@ void streamColor(bool hevc, const std::vector<uint8_t>& c, Color& color) {
     color.matrix = text(kCMFormatDescriptionExtension_YCbCrMatrix, CVYCbCrMatrixGetIntegerCodePointForString);
     color.known = color.matrix != 2 || color.transfer != 2 || color.primaries != 2;
     CFRelease(told);
+    return true;
 }
 
 bool describe(CVPixelBufferRef buffer, Picture& p) {
@@ -279,6 +286,11 @@ struct VideoDecoder::Impl {
     VTDecompressionSessionRef session = nullptr;
     std::atomic<bool> broken{false};
     int renewals = 0;
+    int setsLength = 0;
+    bool hevcSets = false;
+    bool vp9Sizes = false;
+    CMVideoFormatDescriptionRef first = nullptr;
+    std::vector<std::vector<uint8_t>> firstSets, activeSets;
     uint32_t backKeys = 0;
     std::mutex lock;
     std::map<int64_t, CVPixelBufferRef> ready;
@@ -545,8 +557,85 @@ struct VideoDecoder::Impl {
         }
         clear();
         if (format) CFRelease(format);
+        if (first) CFRelease(first);
         if (attributes) CFRelease(attributes);
         if (pool) CFRelease(pool);
+    }
+
+    bool reopen(CMVideoFormatDescriptionRef wanted) {
+        finishDelayed();
+        VTDecompressionSessionRef made = nullptr;
+        VTDecompressionOutputCallbackRecord callback{output, this};
+        if (VTDecompressionSessionCreate(nullptr, wanted, nullptr, attributes, &callback, &made) != noErr) return false;
+        VTDecompressionSessionInvalidate(session);
+        CFRelease(session);
+        session = made;
+        CFRetain(wanted);
+        CFRelease(format);
+        format = wanted;
+        return true;
+    }
+
+    CMVideoFormatDescriptionRef describe(const std::vector<std::vector<uint8_t>>& all) const {
+        std::vector<const uint8_t*> sets;
+        std::vector<size_t> sizes;
+        for (const auto& set : all) sets.push_back(set.data()), sizes.push_back(set.size());
+        CMVideoFormatDescriptionRef told = describeSets(hevcSets, sets, sizes, setsLength);
+        if (!told) return nullptr;
+        const CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(told);
+        CFMutableDictionaryRef extensions = CFDictionaryCreateMutableCopy(nullptr, 0, CMFormatDescriptionGetExtensions(first));
+        CFDictionarySetValue(extensions, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, CMFormatDescriptionGetExtension(told, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms));
+        CMVideoFormatDescriptionRef out = nullptr;
+        CMVideoFormatDescriptionCreate(nullptr, CMFormatDescriptionGetMediaSubType(first), size.width, size.height, extensions, &out);
+        CFRelease(extensions);
+        CFRelease(told);
+        return out;
+    }
+
+    void followVp9(const uint8_t* bytes, size_t size) {
+        StreamShape now;
+        const CMVideoDimensions open = CMVideoFormatDescriptionGetDimensions(format);
+        if (!vp9Shape(bytes, size, now) || now.width <= 0 || now.height <= 0 || (now.width == open.width && now.height == open.height)) return;
+        CMVideoFormatDescriptionRef wanted = nullptr;
+        if (CMVideoFormatDescriptionCreate(nullptr, CMFormatDescriptionGetMediaSubType(format), now.width, now.height, CMFormatDescriptionGetExtensions(format), &wanted) != noErr) return;
+        reopen(wanted);
+        CFRelease(wanted);
+    }
+
+    void follow(const uint8_t* bytes, size_t size, bool start) {
+        const int main = hevcSets ? 33 : 7, picture = hevcSets ? 34 : 8;
+        auto typeOf = [&](const uint8_t* unit) { return hevcSets ? (unit[0] >> 1) & 63 : unit[0] & 31; };
+        std::vector<std::vector<uint8_t>> sets;
+        bool described = false, changed = false, pictures = false;
+        for (size_t at = 0; size - at > size_t(setsLength);) {
+            size_t length = 0;
+            for (int i = 0; i < setsLength; ++i) length = (length << 8) | bytes[at++];
+            if (!length || length > size - at) break;
+            const int type = typeOf(bytes + at);
+            if (hevcSets ? type < 32 : type >= 1 && type <= 5) break;
+            if (type == main || type == picture || (hevcSets && type == 32)) {
+                sets.emplace_back(bytes + at, bytes + at + length);
+                pictures |= type == picture;
+                if (type == main) {
+                    described = true;
+                    changed |= std::find(activeSets.begin(), activeSets.end(), sets.back()) == activeSets.end();
+                }
+            }
+            at += length;
+        }
+        if (!described) {
+            if (start && activeSets != firstSets && reopen(first)) activeSets = firstSets;
+            return;
+        }
+        if (!changed) return;
+        for (const auto& set : activeSets) {
+            const int type = typeOf(set.data());
+            if ((type == picture && !pictures) || (hevcSets && type == 32 && typeOf(sets.front().data()) != 32)) sets.push_back(set);
+        }
+        CMVideoFormatDescriptionRef wanted = describe(sets);
+        if (!wanted) return;
+        if (reopen(wanted)) activeSets = std::move(sets);
+        CFRelease(wanted);
     }
 
     void wait() {
@@ -735,6 +824,8 @@ struct VideoDecoder::Impl {
             CFRelease(block);
             return true;
         }
+        if (ok && vp9Sizes && s.sync) followVp9(reinterpret_cast<uint8_t*>(bytes), s.size);
+        if (ok && setsLength && s.sync) follow(reinterpret_cast<uint8_t*>(bytes), s.size, resetNext || index == from);
         CMSampleBufferRef sample = nullptr;
         if (ok) {
             CMSampleTimingInfo timing;
@@ -901,7 +992,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
             d.list.push_back(item);
         }
     }
-    if (h264 || hevc) streamColor(hevc, config, d.shape.color);
+    if (h264 || hevc) streamColor(hevc, config, d.shape.color, d.firstSets);
     const Color fromStream = d.shape.color;
     if (track.color.known) d.shape.color = track.color;
     if (h264 || hevc || !track.color.known) d.shape.color.full = fromStream.full;
@@ -995,6 +1086,14 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(Reader& file, const Track& trac
         if (h264) return ownH264();
         if (part2) return fail("this MPEG-4 video uses Advanced Simple Profile tools (B-frames, quarter-pixel motion or custom matrices) that the system decoder cannot play");
         return fail("the system video decoder refused this stream");
+    }
+    d.vp9Sizes = vp9 && track.width == d.shape.width && track.height == d.shape.height;
+    if (!d.firstSets.empty() && !d.layout.fields) {
+        d.setsLength = h264 ? (config[4] & 3) + 1 : (config[21] & 3) + 1;
+        d.hevcSets = hevc;
+        d.first = d.format;
+        d.activeSets = d.firstSets;
+        CFRetain(d.first);
     }
     return decoder;
 }

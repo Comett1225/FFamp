@@ -340,6 +340,10 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   earlier, at the first I picture on the way, so the refresh is complete before the asked frame (x264's recovery count can be longer
   than one key interval: 31 pictures at keyint 30), and when that start is a P picture too it gets no reset and the file's first key frame, an I
   picture, is fed before it, so VideoToolbox has a picture to refer to until the refresh replaces it.
+- Size or encoder settings that change midway (joined recordings, calls, screen recordings of a window): each picture comes out whole at
+  its own size. VideoToolbox does not read parameter sets inside the samples (it shows the old picture, wrong pictures, or waits
+  forever), so its session is opened again when a key frame brings an SPS that is not in use yet (`follow`), or for VP9 another size
+  (`followVp9`). Media Foundation tells the new size itself (`shownWidth`, `shownHeight`).
 - On the way to the asked frame, a jump does not decode the pictures no other picture refers to (`Unreferenced`): H.264 pictures whose
   slices all have `nal_ref_idc` 0 (not in streams with fields), HEVC sub-layer non-reference pictures of the highest temporal layer.
   Straight decoding still decodes every picture.

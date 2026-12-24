@@ -146,3 +146,29 @@ for f in qtrle.mov ffv1.mkv ffv1_range.mkv; do check "random frames of $f equal 
 for pair in dnxhr_hq.mov:dnxhd qtrle.mov:qtrle png.mov:png v210.mov:v210 raw.avi:rawvideo ut.avi:utvideo ffv1.mkv:ffv1; do
     check "probe names ${pair%%:*} as ffprobe does (${pair##*:})" vf_named ${pair%%:*} ${pair##*:}
 done
+
+echo "== videos whose size or encoder settings change midway (joined recordings, calls, screen recordings)"
+if have_ffmpeg; then
+    change_same() { [ "$($A decode "$1" 2> /dev/null | md5)" = "$($A decode "$1" --software 2> /dev/null | md5)" ]; }
+    change_size() { [ "$($A decode "$1" 2> /dev/null | wc -c | tr -d ' ')" = "$2" ]; }
+    change_part() { $F -f lavfi -i "testsrc2=size=$1:rate=30" -frames:v 20 -pix_fmt yuv420p "${@:2}"; }
+    H264="-c:v libx264 -bf 0 -f h264" H265="-c:v libx265 -tag:v hvc1 -f hevc -x265-params log-level=error:bframes=0"
+    for size in 640x360 1280x720 320x240; do change_part $size $H264 -; done > $O/change.h264
+    for size in 640x360 1280x720 320x240; do change_part $size $H265 -; done > $O/change.hevc
+    { change_part 640x360 $H264 -; change_part 640x360 $H264 -profile:v baseline -refs 1 -; change_part 640x360 $H264 -preset veryslow -; } > $O/joined.h264
+    { change_part 640x360 $H265 -; change_part 640x360 $H265:ctu=32:ref=1 -; change_part 640x360 $H265:ref=5:rect=1 -; } > $O/joined.hevc
+    for name in change.h264 change.hevc joined.h264 joined.hevc; do $F -r 30 -i $O/$name -c copy $O/${name/./_}.mkv; done
+    for size in 640x360 1280x720 320x240; do change_part $size -c:v libvpx-vp9 -deadline realtime -cpu-used 8 $O/change_$size.webm; echo "file 'change_$size.webm'"; done > $O/change.txt
+    $F -f concat -i $O/change.txt -c copy $O/change_vp9.mkv
+    for name in change_h264 change_hevc change_vp9; do
+        check "$name.mkv shows every picture whole at its own size" change_size $O/$name.mkv 36864000
+        check "$name.mkv equals the software decoder" change_same $O/$name.mkv
+    done
+    for name in joined_h264 joined_hevc; do
+        check "$name.mkv: every frame bit-exact against ffmpeg" python3 comparex.py decode $O/$name.mkv
+        check "random frames of $name.mkv equal the straight decode" python3 comparex.py selfseek $O/$name.mkv 20 3
+    done
+    rm -f $O/change* $O/joined*
+else
+    skip "videos that change midway (encoded by ffmpeg at test time)"
+fi

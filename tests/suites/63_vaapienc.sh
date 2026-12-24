@@ -4,6 +4,7 @@ if [ "$SYSTEM" != Linux ]; then
     return 0
 fi
 have_ffmpeg || { skip "VA-API encoding checks (they need ffmpeg as the judge)"; return 0; }
+export FFAMP_VAAPI=1
 check "--software, FFAMP_NO_SYSTEM_ENCODER and FFAMP_NO_VAAPI keep H.264 on h264_ffamp" python3 vaapienc.py fallback
 if ! $A encoders | grep -q "^h264_vaapi .* hardware"; then
     skip "h264_vaapi (no VA-API driver with a working H.264 encoder on this machine)"

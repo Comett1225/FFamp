@@ -23,6 +23,8 @@ void quiet(void*, const char*) {}
 
 const Va* start() {
     if (std::getenv("FFAMP_NO_VAAPI")) return nullptr;
+    const bool wsl = access("/dev/dxg", F_OK) == 0 && !std::getenv("LIBVA_DRIVER_NAME");
+    if (wsl && !std::getenv("FFAMP_VAAPI")) return nullptr;
     void* core = dlopen("libva.so.2", RTLD_NOW | RTLD_LOCAL);
     void* drm = core ? dlopen("libva-drm.so.2", RTLD_NOW | RTLD_LOCAL) : nullptr;
     if (!drm) return nullptr;
@@ -51,7 +53,6 @@ const Va* start() {
         symbol(core, "vaEndPicture", va.vaEndPicture) && symbol(core, "vaSyncSurface", va.vaSyncSurface) && symbol(core, "vaCreateImage", va.vaCreateImage) &&
         symbol(core, "vaDestroyImage", va.vaDestroyImage) && symbol(core, "vaGetImage", va.vaGetImage);
     if (!found) return nullptr;
-    const bool wsl = access("/dev/dxg", F_OK) == 0 && !std::getenv("LIBVA_DRIVER_NAME");
     if (wsl) setenv("GALLIUM_DRIVER", "d3d12", 0);
     for (int node = 128; node < 136; ++node) {
         const int fd = open(("/dev/dri/renderD" + std::to_string(node)).c_str(), O_RDWR | O_CLOEXEC);

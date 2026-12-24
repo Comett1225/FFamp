@@ -129,6 +129,7 @@ Environment variables for tests:
 | `FFAMP_FAIL_SYSTEM_VIDEO=N` | the system video decoder fails from its Nth sample, so the hand-over to the software decoder can be watched |
 | `FFAMP_D3D11VA`, `FFAMP_NO_D3D11VA` | HEVC through Direct3D 11 before Media Foundation, never (Windows) |
 | `FFAMP_NO_MEDIA_FOUNDATION`, `FFAMP_NO_GPU_DECODE`, `FFAMP_NO_VAAPI` | no Media Foundation (as on Windows N), Media Foundation without the GPU, no VA-API |
+| `FFAMP_VAAPI` | VA-API inside WSL too, where it is off: Mesa's d3d12 driver (25.2.8) keeps freed buffers in its residency list and writes into memory the program uses again |
 
 ## Probe (stands in for ffprobe)
 

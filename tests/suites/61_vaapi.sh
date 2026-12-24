@@ -4,6 +4,7 @@ if [ "$SYSTEM" != Linux ]; then
     return 0
 fi
 have_ffmpeg || { skip "VA-API clips encoded by ffmpeg at test time"; return 0; }
+export FFAMP_VAAPI=1
 va_backend() { [ "$(env ${3:+FFAMP_NO_VAAPI=1} $A videoinfo "$1" | sed -n 's/.*backend \([^ ]*\).*/\1/p')" = "$2" ]; }
 va_not() { ! va_backend "$1" vaapi; }
 VA_SRC="testsrc2=size=640x360:rate=30,noise=alls=10:allf=t"
@@ -31,6 +32,10 @@ check "va_h264.mp4 decodes on the GPU" va_backend $O/va_h264.mp4 vaapi
 check "H.264 with B-frames on the GPU: every frame bit-exact against ffmpeg" python3 comparex.py decode $O/va_h264.mp4
 check "random frames of va_h264.mp4 on the GPU equal the straight decode" python3 comparex.py selfseek $O/va_h264.mp4 12 5
 check "FFAMP_NO_VAAPI keeps H.264 on FFamp's own decoder" va_backend $O/va_h264.mp4 h264 1
+if [ -n "$VA_D3D12" ]; then
+    va_wsl() { [ "$(env -u FFAMP_VAAPI $A videoinfo $O/va_h264.mp4 | sed -n 's/.*backend \([^ ]*\).*/\1/p')" = h264 ]; }
+    check "WSL stays on FFamp's own decoder unless FFAMP_VAAPI is set (Mesa's d3d12 driver writes into memory it has freed)" va_wsl
+fi
 while IFS="|" read name filter options; do
     [ -n "$name" ] || continue
     out=$O/va_$name

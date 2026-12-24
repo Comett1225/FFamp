@@ -723,7 +723,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
   that count), so an export leaves a core for the rest of the system.
 - VA-API on Linux (`src/linux/vaapi*.cpp`, backend `vaapi`): libva and libva-drm are loaded with `dlopen` at the first video open, the
   first render node that initialises is used (Mesa's d3d12 driver under WSL, picked through `GALLIUM_DRIVER`), and any failure falls
-  back to the software decoders; `FFAMP_NO_VAAPI` turns it off. The libva 2.22.0 headers come from `build_linux.sh` (`ABSENT_VAAPI`);
+  back to the software decoders; `FFAMP_NO_VAAPI` turns it off, and inside WSL it is only on with `FFAMP_VAAPI`. The libva 2.22.0 headers come from `build_linux.sh` (`ABSENT_VAAPI`);
   nothing is linked. H.264 (8-bit 4:2:0, progressive, MBAFF and field pairs woven into one frame), HEVC Main and Main 10, VP9 profiles
   0 and 2 and AV1 Main (8 and 10-bit) are parsed by FFamp and sent as VA-API picture and slice buffers; pictures are copied out as
   NV12 or P010 after `vaSyncSurface2` (2 s at most), and a failed submit or copy-out stops the GPU path for that decoder, whose stream

@@ -792,7 +792,8 @@ struct HevcDecoder : SoftDecoder {
 
     bool begin(int type, int tid, const PictureSink& sink) {
         const std::shared_ptr<const Pps>& p = ppsList[sh.pps];
-        if (p->sps != sps) {
+        const bool changed = p->sps != sps;
+        if (changed) {
             dpb.clear();
             sps = p->sps;
         }
@@ -801,7 +802,7 @@ struct HevcDecoder : SoftDecoder {
         if (s.chroma != 1 || (s.bits != 8 && s.bits != 10)) return false;
         const bool deep = s.bits > 8;
         const int count = VaSession::pictures(s.maxDec);
-        if (!session.ready() || s.width != session.width() || s.height != session.height() || deep != session.tenBit() || count > pool) {
+        if (changed || !session.ready() || s.width != session.width() || s.height != session.height() || deep != session.tenBit() || count > pool) {
             dpb.clear();
             pool = 0;
             if (!session.flush(sink) || !session.open(deep ? VAProfileHEVCMain10 : VAProfileHEVCMain, s.width, s.height, deep, count)) return false;

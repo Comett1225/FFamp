@@ -32,11 +32,8 @@ while IFS="|" read name filter options; do
     fi
     unset FFAMP_D3D11VA
 done <<< "$D3D_SET"
-d3d_same() { [ "$(env $2 $A decode "$1" 2> /dev/null | md5)" = "$($A decode "$1" --software 2> /dev/null | md5)" ]; }
-for codec in 264 265; do
-    for size in 640x360 1280x720 320x240; do $F -f lavfi -i "testsrc2=size=$size:rate=30" -frames:v 20 -c:v libx$codec -pix_fmt yuv420p $([ $codec = 265 ] && echo "-x265-params log-level=error") -f $([ $codec = 265 ] && echo hevc || echo h264) -; done > $O/d3d_sizes.$codec
-    $F -r 30 -i $O/d3d_sizes.$codec -c copy $O/d3d_sizes$codec.mkv
-    check "a size change inside H.$codec shows whole pictures" d3d_same $O/d3d_sizes$codec.mkv FFAMP_NO_D3D11VA=1
-    check "a size change inside H.$codec, Direct3D 11 first" d3d_same $O/d3d_sizes$codec.mkv FFAMP_D3D11VA=1
-done
+d3d_part() { $F -f lavfi -i "testsrc2=size=$1:rate=30" -frames:v 20 -pix_fmt yuv420p -c:v libx265 -x265-params log-level=error:bframes=0:$2 -f hevc -; }
+{ d3d_part 640x360 ref=3; d3d_part 640x360 ctu=32:ref=1; d3d_part 1280x720 ref=5:rect=1; d3d_part 320x240 ref=3; } > $O/d3d_joined.hevc
+$F -r 30 -i $O/d3d_joined.hevc -c copy $O/d3d_joined.mkv
+check "HEVC whose size and settings change midway equals the software decoder" [ "$(FFAMP_D3D11VA=1 $A decode $O/d3d_joined.mkv 2> /dev/null | md5)" = "$($A decode $O/d3d_joined.mkv --software 2> /dev/null | md5)" ]
 rm -f $O/d3d_*

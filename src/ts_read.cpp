@@ -1104,7 +1104,7 @@ public:
         if (!known) return fail("not an MPEG transport stream");
         reading.file = file;
         reading.shape = shape;
-        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, [&] {
+        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, IndexKind::Streams, [&] {
             shared = std::make_shared<TsIndex>();
             shared->shape = shape;
             index();
@@ -1497,7 +1497,7 @@ public:
         else if ((be32(h + 4) & 0xFFFFFFFEu) == 0xF8726FBAu) flavor = Flavor::TrueHd;
         else if (!started || !pictureFlavor(h, size_t(std::min<uint64_t>(size, 400)), flavor)) return false;
         const char* label = flavor == Flavor::Mpeg ? "mpegvideo" : flavor == Flavor::Avc ? "h264" : flavor == Flavor::Hevc ? "hevc" : flavor == Flavor::Dts ? "dts" : "truehd";
-        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, [&]() -> std::shared_ptr<void> {
+        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, IndexKind::Streams, [&]() -> std::shared_ptr<void> {
             shared = std::make_shared<TsIndex>();
             shared->label = label;
             return scan(flavor) ? shared : nullptr;
@@ -1513,7 +1513,7 @@ public:
             return false;
         };
         if (!source.open(path)) return fail("cannot open file");
-        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, [&] {
+        shared = std::static_pointer_cast<TsIndex>(sharedIndex(path, IndexKind::Streams, [&] {
             shared = std::make_shared<TsIndex>();
             shared->label = "mpeg";
             walk();

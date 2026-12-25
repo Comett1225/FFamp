@@ -2062,8 +2062,8 @@ bool openKeys() {
 bool sharedIndexes() {
     const std::string path = scratch("shared.bin");
     int built = 0;
-    const auto index = [&](int cost) {
-        return sharedIndex(path, [&]() -> std::shared_ptr<void> {
+    const auto index = [&](int cost, IndexKind kind = IndexKind::Reader) {
+        return sharedIndex(path, kind, [&]() -> std::shared_ptr<void> {
             std::this_thread::sleep_for(std::chrono::milliseconds(cost));
             return std::make_shared<int>(++built);
         });
@@ -2075,8 +2075,10 @@ bool sharedIndexes() {
     if (!rewrite(10)) return false;
     const auto quick = index(0), slow = index(40), again = index(40);
     if (built != 2 || quick == slow || slow != again) return false;
+    const auto other = index(40, IndexKind::Streams);
+    if (built != 3 || other == slow || index(40) != slow || index(40, IndexKind::Streams) != other) return false;
     if (!rewrite(11)) return false;
-    return index(40) != slow && built == 3;
+    return index(40) != slow && built == 4;
 }
 
 bool mp4EditGaps() {

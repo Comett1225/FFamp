@@ -73,7 +73,7 @@ private:
 
 std::unique_ptr<Reader> openShared(const std::string& path, std::string* error, std::unique_ptr<Reader> (*open)(const std::string&, std::string*)) {
     auto shared = std::make_unique<SharedReader>();
-    shared->index = std::static_pointer_cast<Indexed>(sharedIndex(path, [&]() -> std::shared_ptr<void> {
+    shared->index = std::static_pointer_cast<Indexed>(sharedIndex(path, IndexKind::Reader, [&]() -> std::shared_ptr<void> {
         auto made = std::make_shared<Indexed>();
         made->owner = open(path, error);
         if (!made->owner) return nullptr;

@@ -188,9 +188,10 @@ void Source::swap(Source& other) {
     held.swap(other.held);
 }
 
-std::shared_ptr<void> sharedIndex(const std::string& path, const std::function<std::shared_ptr<void>()>& build) {
+std::shared_ptr<void> sharedIndex(const std::string& path, IndexKind kind, const std::function<std::shared_ptr<void>()>& build) {
     struct Shelved {
         FileMark mark;
+        IndexKind kind;
         std::weak_ptr<void> live;
         std::shared_ptr<void> kept;
     };
@@ -200,14 +201,14 @@ std::shared_ptr<void> sharedIndex(const std::string& path, const std::function<s
     const bool known = fileMark(path, mark);
     if (known) {
         std::lock_guard<std::mutex> hold(lock);
-        for (const Shelved& item : shelf) if (item.mark == mark) if (auto index = item.live.lock()) return index;
+        for (const Shelved& item : shelf) if (item.mark == mark && item.kind == kind) if (auto index = item.live.lock()) return index;
     }
     const auto begun = std::chrono::steady_clock::now();
     std::shared_ptr<void> index = build();
     if (!index || !known || std::chrono::steady_clock::now() - begun < kWorthSharing) return index;
     std::lock_guard<std::mutex> hold(lock);
-    std::erase_if(shelf, [&](const Shelved& item) { return item.live.expired() || item.mark == mark; });
-    shelf.push_front({mark, index, index});
+    std::erase_if(shelf, [&](const Shelved& item) { return item.live.expired() || (item.mark == mark && item.kind == kind); });
+    shelf.push_front({mark, kind, index, index});
     for (size_t i = kIndexesKept; i < shelf.size(); ++i) shelf[i].kept.reset();
     return index;
 }

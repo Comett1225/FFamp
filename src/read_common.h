@@ -37,7 +37,8 @@ private:
     std::vector<uint8_t> held;
 };
 
-std::shared_ptr<void> sharedIndex(const std::string& path, const std::function<std::shared_ptr<void>()>& build);
+enum class IndexKind { Streams, Reader };
+std::shared_ptr<void> sharedIndex(const std::string& path, IndexKind kind, const std::function<std::shared_ptr<void>()>& build);
 
 class FileReader : public Reader {
 public:

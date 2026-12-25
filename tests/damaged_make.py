@@ -99,6 +99,11 @@ def loud(target):
     open(target, "wb").write(head + body)
 
 
+def vast(target):
+    key = bytes.fromhex("824983422ffffffff0000780") + bytes(range(1, 256)) * 2
+    open(target, "wb").write(b"DKIF\0\0\x20\0VP90" + struct.pack("<HHIIIIIQ", 64, 64, 30, 1, 1, 0, len(key), 0) + key)
+
+
 def hevc(clean, target):
     ffmpeg("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-frames:v", "90", "-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:keyint=90:min-keyint=90:scenecut=0:no-wpp=1:slices=1:bframes=0", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", clean)
     data = bytearray(open(clean, "rb").read())
@@ -122,4 +127,4 @@ def held(tool, clean, target, *more):
 
 
 if __name__ == "__main__":
-    {"flv": flv, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])
+    {"flv": flv, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])

@@ -28,6 +28,8 @@ python3 damaged_make.py lpcm $FX/mono20.mpg $FX/mono20.f32
 check "fixes: 20-bit mono DVD sound comes out sample for sample" eval '$A adecode $FX/mono20.mpg 2> /dev/null | cmp -s - $FX/mono20.f32'
 python3 damaged_make.py loud $FX/loud.wav
 check "fixes: sound with impossible samples becomes an MP3 instead of ending the program" eval '$A extract-audio $FX/loud.wav $FX/loud.mp3 --mp3 > /dev/null 2>&1 && [ $($A adecode $FX/loud.mp3 2> /dev/null | wc -c) = 176400 ]'
+python3 damaged_make.py vast $FX/vast.ivf
+check "fixes: a tiny VP9 file that claims 65536x65536 pixels is refused at once" fails_saying "did not decode" perl -e 'alarm 5; exec @ARGV' $A decode $FX/vast.ivf
 if have_ffmpeg; then
     python3 damaged_make.py flv $FX/headers.flv
     check "fixes: an FLV that changes its header 4097 times decodes" eval '[ $($A decode $FX/headers.flv 2> /dev/null | wc -c) = 6144 ]'

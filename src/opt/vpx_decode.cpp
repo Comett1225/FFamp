@@ -21,8 +21,14 @@ struct VpxDecoder : SoftDecoder {
     const char* name() const override { return "libvpx"; }
     void reset() override {}
 
+    bool tooLarge(const uint8_t* data, unsigned size) const {
+        vpx_codec_stream_info_t shape = {};
+        shape.sz = sizeof shape;
+        return vpx_codec_peek_stream_info(context.iface, data, size, &shape) == VPX_CODEC_OK && (uint64_t(shape.w) + 128) * (uint64_t(shape.h) + 128) >= uint64_t(1) << 28;
+    }
+
     bool decode(const uint8_t* data, size_t size, int64_t stamp, const PictureSink& sink) override {
-        if (size > 0xFFFFFFFFu || vpx_codec_decode(&context, data, static_cast<unsigned int>(size), nullptr, 0) != VPX_CODEC_OK) return false;
+        if (size > 0xFFFFFFFFu || tooLarge(data, unsigned(size)) || vpx_codec_decode(&context, data, static_cast<unsigned int>(size), nullptr, 0) != VPX_CODEC_OK) return false;
         vpx_codec_iter_t walk = nullptr;
         while (vpx_image_t* image = vpx_codec_get_frame(&context, &walk)) {
             const int kind = image->fmt & ~VPX_IMG_FMT_HIGHBITDEPTH;

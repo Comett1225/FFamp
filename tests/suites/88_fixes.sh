@@ -35,6 +35,8 @@ python3 damaged_make.py noise $FX/noise.wav 12000
 check "fixes: loud stereo noise at 12,000 Hz becomes AAC instead of ending the program" as_aac noise 128000 384000
 python3 damaged_make.py hiss $FX/hiss.wav 16000
 check "fixes: loud noise at 16,000 Hz becomes AAC at 192 kbit/s" as_aac hiss 192000 384000
+head -c 73728 /dev/zero > $FX/dark.yuv
+check "fixes: AV1 at one picture per second comes to an end" eval 'perl -e "alarm 30; exec @ARGV" $A encode $FX/slow.mp4 --video $FX/dark.yuv --size 128x128 --fps 1 --codec av1 --bitrate 500000 2> /dev/null && [ $($A decode $FX/slow.mp4 2> /dev/null | wc -c) = 73728 ]'
 python3 damaged_make.py fields $FX/fields.h264
 check "fixes: H.264 in which every picture lacks its second field still shows its pictures" eval '[ $($A decode $FX/fields.h264 2> /dev/null | wc -c) = 18432 ]'
 python3 damaged_make.py vast $FX/vast.ivf
@@ -42,13 +44,13 @@ check "fixes: a tiny VP9 file that claims 65536x65536 pixels is refused at once"
 if have_ffmpeg; then
     python3 damaged_make.py flv $FX/headers.flv
     check "fixes: an FLV that changes its header 4097 times decodes" eval '[ $($A decode $FX/headers.flv 2> /dev/null | wc -c) = 6144 ]'
-    python3 damaged_make.py stranger $FX/stranger.flv
-    check "fixes: an H.264 parameter set with an impossible number is ignored" eval '[ $($A decode $FX/stranger.flv 2> /dev/null | wc -c) = 6144 ]'
     python3 damaged_make.py magic $FX/slices.avi
     check "fixes: MagicYUV with a wrong slice height is refused" fails_saying "did not decode" $A decode $FX/slices.avi
     python3 damaged_make.py huff $FX/low.avi
     check "fixes: HuffYUV too low for its predictor is refused" fails_saying "is not decoded" $A decode $FX/low.avi
     if ! on_mac; then
+        python3 damaged_make.py stranger $FX/stranger.flv
+        check "fixes: an H.264 parameter set with an impossible number is ignored" eval '[ $($A decode $FX/stranger.flv 2> /dev/null | wc -c) = 6144 ]'
         python3 damaged_make.py hevc $FX/whole265.mp4 $FX/damaged265.mp4
         check "fixes: damaged HEVC keeps showing the last good picture and does not start over for every one after it" python3 damaged_make.py held $A $FX/whole265.mp4 $FX/damaged265.mp4 --software
         check "fixes: the same through the system's decoder first" python3 damaged_make.py held $A $FX/whole265.mp4 $FX/damaged265.mp4

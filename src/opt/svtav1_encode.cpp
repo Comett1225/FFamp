@@ -103,7 +103,7 @@ std::unique_ptr<SoftEncoder> openSvtAv1(const EncodeSpec& spec, std::string* err
     settings.rate_control_mode = SVT_AV1_RC_MODE_VBR;
     settings.target_bit_rate = uint32_t(spec.bitrate);
     settings.under_shoot_pct = 5;
-    settings.intra_period_length = std::max(spec.keyInterval, 1) - 1;
+    settings.intra_period_length = std::max(spec.keyInterval - 1, 1);
     settings.color_primaries = static_cast<decltype(settings.color_primaries)>(spec.color.known ? spec.color.primaries : 1);
     settings.transfer_characteristics = static_cast<decltype(settings.transfer_characteristics)>(spec.color.known ? spec.color.transfer : 1);
     settings.matrix_coefficients = static_cast<decltype(settings.matrix_coefficients)>(spec.color.known ? spec.color.matrix : 1);

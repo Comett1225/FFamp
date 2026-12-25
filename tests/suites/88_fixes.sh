@@ -28,13 +28,15 @@ python3 damaged_make.py lpcm $FX/mono20.mpg $FX/mono20.f32
 check "fixes: 20-bit mono DVD sound comes out sample for sample" eval '$A adecode $FX/mono20.mpg 2> /dev/null | cmp -s - $FX/mono20.f32'
 python3 damaged_make.py loud $FX/loud.wav
 check "fixes: sound with impossible samples becomes an MP3 instead of ending the program" eval '$A extract-audio $FX/loud.wav $FX/loud.mp3 --mp3 > /dev/null 2>&1 && [ $($A adecode $FX/loud.mp3 2> /dev/null | wc -c) = 176400 ]'
-as_aac() { $A extract-audio $FX/$1.wav $FX/$1.m4a --aac --bitrate $2 > /dev/null 2>&1 && [ $($A adecode $FX/$1.m4a 2> /dev/null | wc -c) = $3 ]; }
+as_aac() { perl -e 'alarm 30; exec @ARGV' $A extract-audio $FX/$1.wav $FX/$1.m4a --aac --bitrate $2 > /dev/null 2>&1 && [ $($A adecode $FX/$1.m4a 2> /dev/null | wc -c) = $3 ]; }
 python3 damaged_make.py clicks $FX/clicks.wav
 check "fixes: single clicks become AAC instead of ending the program" as_aac clicks 128000 196608
 python3 damaged_make.py noise $FX/noise.wav 12000
 check "fixes: loud stereo noise at 12,000 Hz becomes AAC instead of ending the program" as_aac noise 128000 384000
 python3 damaged_make.py hiss $FX/hiss.wav 16000
 check "fixes: loud noise at 16,000 Hz becomes AAC at 192 kbit/s" as_aac hiss 192000 384000
+python3 damaged_make.py noise $FX/thin.wav 96000
+on_mac || check "fixes: AAC at 8 kbit/s from 96,000 Hz comes to an end" as_aac thin 8000 384000
 head -c 73728 /dev/zero > $FX/dark.yuv
 check "fixes: AV1 at one picture per second comes to an end" eval 'perl -e "alarm 30; exec @ARGV" $A encode $FX/slow.mp4 --video $FX/dark.yuv --size 128x128 --fps 1 --codec av1 --bitrate 500000 2> /dev/null && [ $($A decode $FX/slow.mp4 2> /dev/null | wc -c) = 73728 ]'
 python3 damaged_make.py fields $FX/fields.h264

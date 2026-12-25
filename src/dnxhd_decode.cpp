@@ -125,7 +125,7 @@ struct DnxhdDecoder : SoftDecoder {
     void reset() override {}
 
     bool tables(int id, int bits) {
-        if (id == cid) return true;
+        if (table && id == cid) return true;
         const dnxhd::CidEntry* entry = dnxhd::cidEntry(id);
         if (!entry || (entry->bitDepth != bits && entry->bitDepth != 0)) return false;
         std::vector<uint32_t> codes(257);

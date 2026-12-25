@@ -2,6 +2,7 @@
 #ifdef ABSENT_AMR
 #include <opencore-amrnb/interf_dec.h>
 #include <opencore-amrwb/dec_if.h>
+#include <algorithm>
 
 namespace absent {
 
@@ -35,8 +36,10 @@ struct AmrAudio : PacketDecoder {
             const unsigned mode = (packet[at] >> 3) & 15;
             const size_t bytes = wide ? kWideBytes[mode] : kNarrowBytes[mode];
             if (!bytes || bytes > packet.size() - at) return;
-            if (wide) D_IF_decode(state, packet.data() + at, pcm, 0);
-            else Decoder_Interface_Decode(state, packet.data() + at, pcm, 0);
+            uint8_t frame[64] = {};
+            std::copy_n(packet.begin() + ptrdiff_t(at), bytes, frame);
+            if (wide) D_IF_decode(state, frame, pcm, 0);
+            else Decoder_Interface_Decode(state, frame, pcm, 0);
             for (int i = 0; i < (wide ? 320 : 160); i++) out.push_back(float(pcm[i]) / 32768.0f);
             at += bytes;
         }

@@ -91,6 +91,14 @@ def lpcm(target, wave):
     open(wave, "wb").write(b"".join(struct.pack("<f", v / 524288) for v in pcm))
 
 
+def loud(target):
+    pcm = [0.3 * math.sin(i * 0.06) for i in range(44100)]
+    pcm[9000], pcm[15000], pcm[20000], pcm[30000] = float("nan"), float("inf"), 3e38, -1e10
+    body = struct.pack("<44100f", *pcm)
+    head = struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", 36 + len(body), b"WAVEfmt ", 16, 3, 1, 44100, 176400, 4, 32, b"data", len(body))
+    open(target, "wb").write(head + body)
+
+
 def hevc(clean, target):
     ffmpeg("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-frames:v", "90", "-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:keyint=90:min-keyint=90:scenecut=0:no-wpp=1:slices=1:bframes=0", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", clean)
     data = bytearray(open(clean, "rb").read())
@@ -114,4 +122,4 @@ def held(tool, clean, target, *more):
 
 
 if __name__ == "__main__":
-    {"flv": flv, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])
+    {"flv": flv, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])

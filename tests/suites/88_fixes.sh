@@ -26,6 +26,8 @@ python3 damaged_make.py order $FX/order.h264
 check "fixes: H.264 with an impossible picture order length is refused at once" fails_saying "not recognised" perl -e 'alarm 10; exec @ARGV' $A decode $FX/order.h264
 python3 damaged_make.py lpcm $FX/mono20.mpg $FX/mono20.f32
 check "fixes: 20-bit mono DVD sound comes out sample for sample" eval '$A adecode $FX/mono20.mpg 2> /dev/null | cmp -s - $FX/mono20.f32'
+python3 damaged_make.py loud $FX/loud.wav
+check "fixes: sound with impossible samples becomes an MP3 instead of ending the program" eval '$A extract-audio $FX/loud.wav $FX/loud.mp3 --mp3 > /dev/null 2>&1 && [ $($A adecode $FX/loud.mp3 2> /dev/null | wc -c) = 176400 ]'
 if have_ffmpeg; then
     python3 damaged_make.py flv $FX/headers.flv
     check "fixes: an FLV that changes its header 4097 times decodes" eval '[ $($A decode $FX/headers.flv 2> /dev/null | wc -c) = 6144 ]'

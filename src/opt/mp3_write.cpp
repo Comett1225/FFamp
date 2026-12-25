@@ -1,12 +1,18 @@
 #ifdef ABSENT_LAME
 #include "../writers.h"
 #include <lame/lame.h>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include "portable.h"
 
 namespace absent {
 
 namespace {
+
+const float kLoudest = 100;
+
+float bounded(float sample) { return std::isnan(sample) ? 0 : std::clamp(sample, -kLoudest, kLoudest); }
 
 class LameFile : public Mp3File {
 public:
@@ -41,8 +47,8 @@ public:
             left.resize(count);
             right.resize(count);
             for (size_t i = 0; i < count; ++i) {
-                left[i] = pcm[(at + i) * size_t(channels)];
-                right[i] = channels > 1 ? pcm[(at + i) * size_t(channels) + 1] : left[i];
+                left[i] = bounded(pcm[(at + i) * size_t(channels)]);
+                right[i] = channels > 1 ? bounded(pcm[(at + i) * size_t(channels) + 1]) : left[i];
             }
             coded.resize(count * 5 / 4 + 7200);
             store(lame_encode_buffer_ieee_float(lame, left.data(), right.data(), int(count), coded.data(), int(coded.size())));

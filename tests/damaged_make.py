@@ -109,6 +109,12 @@ def loud(target):
     open(target, "wb").write(head + body)
 
 
+def clicks(target):
+    body = b"".join(struct.pack("<hh", *([535 if i % 1172 == 0 else 0] * 2)) for i in range(24576))
+    head = struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", 36 + len(body), b"WAVEfmt ", 16, 1, 2, 48000, 192000, 4, 16, b"data", len(body))
+    open(target, "wb").write(head + body)
+
+
 def vast(target):
     key = bytes.fromhex("824983422ffffffff0000780") + bytes(range(1, 256)) * 2
     open(target, "wb").write(b"DKIF\0\0\x20\0VP90" + struct.pack("<HHIIIIIQ", 64, 64, 30, 1, 1, 0, len(key), 0) + key)
@@ -137,4 +143,4 @@ def held(tool, clean, target, *more):
 
 
 if __name__ == "__main__":
-    {"flv": flv, "stranger": stranger, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])
+    {"flv": flv, "stranger": stranger, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "clicks": clicks, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])

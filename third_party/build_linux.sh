@@ -77,6 +77,7 @@ fetch https://downloads.sourceforge.net/project/opencore-amr/opencore-amr/openco
 with_configure --disable-amrnb-encoder --disable-examples
 
 fetch https://downloads.sourceforge.net/project/opencore-amr/vo-aacenc/vo-aacenc-0.1.3.tar.gz e51a7477a359f18df7c4f82d195dab4e14e7414cbd48cf79cc195fc446850f36 voaac vo-aacenc-0.1.3.tar.gz
+sed -i 's/tmp2 = -x;/tmp2 = x < 0 ? -x : 0;/' aacenc/basic_op/oper_32b.c
 with_configure
 
 fetch https://github.com/intel/libva/releases/download/2.22.0/libva-2.22.0.tar.bz2 e3da2250654c8d52b3f59f8cb3f3d8e7fb1a2ee64378dbc400fbc5663de7edb8 libva libva-2.22.0.tar.bz2

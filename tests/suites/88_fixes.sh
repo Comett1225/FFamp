@@ -33,6 +33,8 @@ check "fixes: a tiny VP9 file that claims 65536x65536 pixels is refused at once"
 if have_ffmpeg; then
     python3 damaged_make.py flv $FX/headers.flv
     check "fixes: an FLV that changes its header 4097 times decodes" eval '[ $($A decode $FX/headers.flv 2> /dev/null | wc -c) = 6144 ]'
+    python3 damaged_make.py stranger $FX/stranger.flv
+    check "fixes: an H.264 parameter set with an impossible number is ignored" eval '[ $($A decode $FX/stranger.flv 2> /dev/null | wc -c) = 6144 ]'
     python3 damaged_make.py magic $FX/slices.avi
     check "fixes: MagicYUV with a wrong slice height is refused" fails_saying "did not decode" $A decode $FX/slices.avi
     python3 damaged_make.py huff $FX/low.avi

@@ -9,7 +9,7 @@ def ffmpeg(*args):
     subprocess.run([os.environ.get("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-y", *args], check=True)
 
 
-def flv(target):
+def flv(target, change=None):
     ffmpeg("-f", "lavfi", "-i", "testsrc2=size=64x64:rate=10", "-frames:v", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", target)
     data = open(target, "rb").read()
     head, at, tags = data[:13], 13, []
@@ -22,14 +22,20 @@ def flv(target):
     picture = next(tag for tag in video if tag[12] == 1)
     out = bytearray(head)
 
-    def put(tag):
-        out.extend(tag + struct.pack(">I", len(tag)))
+    def put(tag, body):
+        out.extend(tag[:1] + len(body).to_bytes(3, "big") + tag[4:11] + body + struct.pack(">I", 11 + len(body)))
 
-    for i in range(4097):
-        body = config[11:] + struct.pack(">H", i)
-        put(config[:1] + len(body).to_bytes(3, "big") + config[4:11] + body)
-    put(picture)
+    for i in range(0 if change else 4097):
+        put(config, config[11:] + struct.pack(">H", i))
+    if change:
+        put(config, config[11:])
+    put(picture, picture[11:16] + (change or b"") + picture[16:])
     open(target, "wb").write(out)
+
+
+def stranger(target):
+    unit = parameters(0x90000000, 0, 0, 0, 1)
+    flv(target, struct.pack(">I", len(unit)) + unit)
 
 
 def magic(target):
@@ -46,7 +52,7 @@ def huff(target, height="2"):
     ffmpeg("-f", "lavfi", "-i", "testsrc2=size=4x%s:rate=10" % height, "-frames:v", "1", "-c:v", "ffvhuff", "-pred", "median", "-pix_fmt", "yuv420p", *flags, target)
 
 
-def order(target):
+def parameters(*values):
     bits = ""
 
     def ue(value):
@@ -55,7 +61,7 @@ def order(target):
         bits += "0" * (len(code) - 1) + code
 
     bits += "01000010" "11000000" "00011110"
-    for value in (0, 0, 0, 0x70000000, 1):
+    for value in values:
         ue(value)
     bits += "0"
     ue(3)
@@ -70,8 +76,12 @@ def order(target):
             zeros = 0
         nal.append(byte)
         zeros = zeros + 1 if byte == 0 else 0
+    return bytes(nal)
+
+
+def order(target):
     slices = b"".join(b"\0\0\0\1" + bytes([kind]) + b"\xb8\x40\xff\xee" * 8 for kind in [0x65] + [0x41] * 40)
-    open(target, "wb").write(b"\0\0\0\1" + bytes(nal) + b"\0\0\0\1\x68\xce\x38\x80" + slices)
+    open(target, "wb").write(b"\0\0\0\1" + parameters(0, 0, 0, 0x70000000, 1) + b"\0\0\0\1\x68\xce\x38\x80" + slices)
 
 
 def lpcm(target, wave):
@@ -127,4 +137,4 @@ def held(tool, clean, target, *more):
 
 
 if __name__ == "__main__":
-    {"flv": flv, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])
+    {"flv": flv, "stranger": stranger, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])

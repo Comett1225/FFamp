@@ -28,6 +28,8 @@ struct Matrices {
     uint8_t eight[6][64];
 };
 
+int count(BitReader& b) { return int(std::min<uint32_t>(b.ue(), 1 << 24)); }
+
 bool scalingList(BitReader& b, uint8_t* factors, int size, const uint8_t* preset, const uint8_t* fallback) {
     if (!b.bit()) {
         memcpy(factors, fallback, size_t(size));
@@ -98,53 +100,53 @@ bool parseSps(BitReader& b, Sps& s, int& id) {
     s.profile = int(b.bits(8));
     s.constraints = int(b.bits(8));
     s.level = int(b.bits(8));
-    id = int(b.ue());
+    id = count(b);
     if (id >= 32) return false;
     memset(&s.matrix, 16, sizeof(s.matrix));
     static const int extended[] = {100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135};
     if (std::find(std::begin(extended), std::end(extended), s.profile) != std::end(extended)) {
-        s.chroma = int(b.ue());
+        s.chroma = count(b);
         if (s.chroma > 3) return false;
         if (s.chroma == 3 && b.bit()) return false;
-        s.depth = int(b.ue()) + 8;
-        s.depthChroma = int(b.ue()) + 8;
+        s.depth = count(b) + 8;
+        s.depthChroma = count(b) + 8;
         b.bit();
         if (b.bit()) {
             if (!scalingMatrices(b, s.matrix, nullptr, true)) return false;
             s.matrixPresent = true;
         }
     }
-    s.log2FrameNum = int(b.ue()) + 4;
+    s.log2FrameNum = count(b) + 4;
     if (s.log2FrameNum > 16) return false;
-    s.pocType = int(b.ue());
+    s.pocType = count(b);
     if (s.pocType == 0) {
-        s.log2PocLsb = int(b.ue()) + 4;
+        s.log2PocLsb = count(b) + 4;
         if (s.log2PocLsb > 16) return false;
     } else if (s.pocType == 1) {
         s.deltaZero = b.bit();
         s.offsetNonRef = b.se();
         s.offsetTopBottom = b.se();
-        s.cycle = int(b.ue());
+        s.cycle = count(b);
         if (s.cycle > 255) return false;
         for (int i = 0; i < s.cycle; ++i) s.offsetRef[i] = b.se();
     } else if (s.pocType != 2) {
         return false;
     }
-    s.refFrames = int(b.ue());
+    s.refFrames = count(b);
     if (s.refFrames > 16) return false;
     s.gaps = b.bit();
-    s.mbWidth = int(b.ue()) + 1;
-    const int mapUnits = int(b.ue()) + 1;
+    s.mbWidth = count(b) + 1;
+    const int mapUnits = count(b) + 1;
     s.frameMbsOnly = b.bit();
     if (!s.frameMbsOnly) s.mbaff = b.bit();
     s.mbHeight = mapUnits * (s.frameMbsOnly ? 1 : 2);
     s.direct8x8 = b.bit();
     if (b.bit()) {
         const int unitY = s.frameMbsOnly ? 2 : 4;
-        s.crop[0] = int(b.ue()) * 2;
-        s.crop[1] = int(b.ue()) * 2;
-        s.crop[2] = int(b.ue()) * unitY;
-        s.crop[3] = int(b.ue()) * unitY;
+        s.crop[0] = count(b) * 2;
+        s.crop[1] = count(b) * 2;
+        s.crop[2] = count(b) * unitY;
+        s.crop[3] = count(b) * unitY;
     }
     if (!b.ok || s.mbWidth > 1024 || s.mbHeight > 1024 || s.crop[0] + s.crop[1] >= s.mbWidth * 16 || s.crop[2] + s.crop[3] >= s.mbHeight * 16) return false;
     s.valid = true;
@@ -183,14 +185,14 @@ bool parsePps(const std::vector<uint8_t>& rbsp, const Sps* list, Pps& p) {
     b.skip(8);
     p = Pps();
     b.ue();
-    p.sps = int(b.ue());
+    p.sps = count(b);
     if (p.sps >= 32 || !list[p.sps].valid) return false;
     const Sps& s = list[p.sps];
     p.cabac = b.bit();
     p.pocPresent = b.bit();
     if (b.ue() != 0) return false;
-    p.refCount[0] = int(b.ue()) + 1;
-    p.refCount[1] = int(b.ue()) + 1;
+    p.refCount[0] = count(b) + 1;
+    p.refCount[1] = count(b) + 1;
     if (p.refCount[0] > 32 || p.refCount[1] > 32) return false;
     p.weighted = b.bit();
     p.bipred = int(b.bits(2));
@@ -705,13 +707,13 @@ struct H264Decoder : SoftDecoder {
 
     bool parseSlice(BitReader& b, int nalType, int refIdc, Slice& s) {
         b.skip(8);
-        s.firstMb = int(b.ue());
-        s.raw = int(b.ue());
+        s.firstMb = count(b);
+        s.raw = count(b);
         if (s.raw > 9) return false;
         s.type = s.raw % 5;
         const int nos = s.type == 3 ? 0 : s.type == 4 ? 2 : s.type;
         if (nalType == 5 && nos != 2) return false;
-        s.ppsId = int(b.ue());
+        s.ppsId = count(b);
         if (s.ppsId > 255 || ppsRaw[s.ppsId].empty()) return false;
         Pps p;
         if (!parsePps(ppsRaw[s.ppsId], sps, p)) return false;
@@ -726,7 +728,7 @@ struct H264Decoder : SoftDecoder {
             s.currPicNum = 2 * s.frameNum + 1;
             s.maxPicNum = 1 << (q.log2FrameNum + 1);
         }
-        if (nalType == 5) s.idrId = int(b.ue());
+        if (nalType == 5) s.idrId = count(b);
         if (q.pocType == 0) {
             s.pocLsb = int(b.bits(q.log2PocLsb));
             if (p.pocPresent && s.structure == kFrame) s.deltaBottom = b.se();
@@ -735,15 +737,15 @@ struct H264Decoder : SoftDecoder {
             s.deltaPoc[0] = b.se();
             if (p.pocPresent && s.structure == kFrame) s.deltaPoc[1] = b.se();
         }
-        if (p.redundant) s.redundant = int(b.ue());
+        if (p.redundant) s.redundant = count(b);
         if (nos == 1) s.directSpatial = b.bit();
         s.refCount[0] = p.refCount[0];
         s.refCount[1] = p.refCount[1];
         if (nos != 2) {
             const int top = s.structure == kFrame ? 16 : 32;
             if (b.bit()) {
-                s.refCount[0] = int(b.ue()) + 1;
-                s.refCount[1] = nos == 1 ? int(b.ue()) + 1 : 1;
+                s.refCount[0] = count(b) + 1;
+                s.refCount[1] = nos == 1 ? count(b) + 1 : 1;
             }
             s.listCount = nos == 1 ? 2 : 1;
             if (s.refCount[0] > top || (s.listCount == 2 && s.refCount[1] > top)) return false;
@@ -763,9 +765,9 @@ struct H264Decoder : SoftDecoder {
             s.refCount[0] = s.refCount[1] = 0;
         }
         if ((p.weighted && nos == 0) || (p.bipred == 1 && nos == 1)) {
-            s.lumaDenom = int(b.ue());
+            s.lumaDenom = count(b);
             if (s.lumaDenom > 7) s.lumaDenom = 0;
-            s.chromaDenom = int(b.ue());
+            s.chromaDenom = count(b);
             if (s.chromaDenom > 7) s.chromaDenom = 0;
             const int lumaDefault = 1 << s.lumaDenom, chromaDefault = 1 << s.chromaDenom;
             for (int list = 0; list < 2; ++list) {
@@ -824,14 +826,14 @@ struct H264Decoder : SoftDecoder {
             }
         }
         if (nos != 2 && p.cabac) {
-            s.cabacInit = int(b.ue());
+            s.cabacInit = count(b);
             if (s.cabacInit > 2) return false;
         }
         s.qpDelta = b.se();
         if (s.type == 3) b.bit();
         if (s.type == 3 || s.type == 4) b.se();
         if (p.deblockControl) {
-            s.deblock = int(b.ue());
+            s.deblock = count(b);
             if (s.deblock > 2) return false;
             if (s.deblock != 1) {
                 s.alpha = b.se();
@@ -969,6 +971,7 @@ struct H264Decoder : SoftDecoder {
     }
 
     void addSlice(const Slice& s, const uint8_t* nal, size_t size) {
+        if (s.firstMb << (structure != kFrame || active.mbaff) >= active.mbWidth * active.mbHeight) return;
         if (s.type != 2 && s.type != 4 && !buildLists(s)) return;
         VASliceParameterBufferH264 v{};
         v.slice_data_size = uint32_t(size);

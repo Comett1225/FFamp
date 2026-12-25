@@ -221,7 +221,7 @@ int ff_get_buffer(AVCodecContext *avctx, AVFrame *frame, int flags)
     frame->height = h;
     frame->format = avctx->pix_fmt;
     w = FFALIGN(w, 32);
-    h = FFALIGN(h, 32);
+    h = FFALIGN(h, 32) + 2;
     cw = w >> desc->log2_chroma_w;
     ch = h >> desc->log2_chroma_h;
     frame->linesize[0] = FFALIGN(w * bytes, 64);

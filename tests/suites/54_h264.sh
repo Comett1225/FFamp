@@ -87,6 +87,8 @@ while IFS='|' read name size frames pixfmt codec options; do
     $F -f lavfi -i "${H4_SRC/SIZE/$size}" -frames:v $frames -pix_fmt $pixfmt -c:v $codec $options $out
     check "$codec $pixfmt $size $options: every frame bit-exact against ffmpeg (one thread, frame threads, slice threads)" python3 h264_check.py exact $out
 done <<< "$H4_SET"
+$F -f lavfi -i "color=gray:size=5120x96:rate=25,noise=all_seed=3:alls=80,geq=lum='p(mod(X+2*N*(1+mod(floor(X/8),3)),W),Y)'" -frames:v 6 -pix_fmt yuv420p10le -c:v libx264 -bf 0 $O/h4_wide.mkv
+check "10-bit H.264, 5120x96, columns of 8x16 that slide sideways: every frame bit-exact (the chroma assembly reads one line behind the picture, which ended the program on Windows)" python3 h264_check.py exact $O/h4_wide.mkv
 for name in high_pyramid mbaff hi10 high_open_gop high_refresh; do
     [ -f $O/h4_$name.mkv ] || continue
     check "random frames of h4_$name.mkv equal ffmpeg's (own decoder)" python3 comparex.py seek $O/h4_$name.mkv 50 3 --software

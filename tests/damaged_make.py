@@ -1,5 +1,6 @@
 import math
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -109,10 +110,24 @@ def loud(target):
     open(target, "wb").write(head + body)
 
 
-def clicks(target):
-    body = b"".join(struct.pack("<hh", *([535 if i % 1172 == 0 else 0] * 2)) for i in range(24576))
-    head = struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", 36 + len(body), b"WAVEfmt ", 16, 1, 2, 48000, 192000, 4, 16, b"data", len(body))
+def stereo(target, rate, pairs):
+    body = b"".join(struct.pack("<hh", *pair) for pair in pairs)
+    head = struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", 36 + len(body), b"WAVEfmt ", 16, 1, 2, rate, rate * 4, 4, 16, b"data", len(body))
     open(target, "wb").write(head + body)
+
+
+def clicks(target):
+    stereo(target, 48000, ([535 if i % 1172 == 0 else 0] * 2 for i in range(24576)))
+
+
+def noise(target, rate):
+    pick = random.Random(5)
+    stereo(target, int(rate), ((pick.randint(-32000, 32000), pick.randint(-32000, 32000)) for _ in range(48000)))
+
+
+def hiss(target, rate):
+    pick = random.Random(5)
+    stereo(target, int(rate), ([pick.randint(-32000, 32000)] * 2 for _ in range(48000)))
 
 
 def fields(target):
@@ -148,4 +163,4 @@ def held(tool, clean, target, *more):
 
 
 if __name__ == "__main__":
-    {"flv": flv, "stranger": stranger, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "clicks": clicks, "fields": fields, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])
+    {"flv": flv, "stranger": stranger, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "clicks": clicks, "noise": noise, "hiss": hiss, "fields": fields, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])

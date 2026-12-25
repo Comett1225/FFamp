@@ -115,7 +115,8 @@ fi
 
 if step voaac; then
 fetch https://downloads.sourceforge.net/project/opencore-amr/vo-aacenc/vo-aacenc-0.1.3.tar.gz e51a7477a359f18df7c4f82d195dab4e14e7414cbd48cf79cc195fc446850f36 voaac vo-aacenc-0.1.3.tar.gz
-sed -i 's/tmp2 = -x;/tmp2 = x < 0 ? -x : 0;/' aacenc/basic_op/oper_32b.c
+sed -i -e 's/tmp2 = -x;/tmp2 = x < 0 ? -x : 0;/' -e 's/(partLo + partHi))/max(1, partLo + partHi))/' -e 's/(MAX_16\/4)/MAX_16/' \
+    -e 's/\[delta+CODE_BOOK_SCF_LAV\]/[max(-CODE_BOOK_SCF_LAV, min(CODE_BOOK_SCF_LAV, delta)) + CODE_BOOK_SCF_LAV]/' aacenc/basic_op/oper_32b.c aacenc/src/adj_thr.c aacenc/src/bit_cnt.c aacenc/inc/bit_cnt.h
 plain_library vo-aacenc common/cmnMemory.c aacenc/basic_op/*.c aacenc/src/*.c
 with_cmake "-DINCLUDES=common/include;aacenc/inc;aacenc/basic_op"
 mkdir -p "$PREFIX/include/vo-aacenc"

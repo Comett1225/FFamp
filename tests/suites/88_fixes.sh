@@ -28,8 +28,13 @@ python3 damaged_make.py lpcm $FX/mono20.mpg $FX/mono20.f32
 check "fixes: 20-bit mono DVD sound comes out sample for sample" eval '$A adecode $FX/mono20.mpg 2> /dev/null | cmp -s - $FX/mono20.f32'
 python3 damaged_make.py loud $FX/loud.wav
 check "fixes: sound with impossible samples becomes an MP3 instead of ending the program" eval '$A extract-audio $FX/loud.wav $FX/loud.mp3 --mp3 > /dev/null 2>&1 && [ $($A adecode $FX/loud.mp3 2> /dev/null | wc -c) = 176400 ]'
+as_aac() { $A extract-audio $FX/$1.wav $FX/$1.m4a --aac --bitrate $2 > /dev/null 2>&1 && [ $($A adecode $FX/$1.m4a 2> /dev/null | wc -c) = $3 ]; }
 python3 damaged_make.py clicks $FX/clicks.wav
-check "fixes: single clicks become AAC instead of ending the program" eval '$A extract-audio $FX/clicks.wav $FX/clicks.m4a --aac --bitrate 128000 > /dev/null 2>&1 && [ $($A adecode $FX/clicks.m4a 2> /dev/null | wc -c) = 196608 ]'
+check "fixes: single clicks become AAC instead of ending the program" as_aac clicks 128000 196608
+python3 damaged_make.py noise $FX/noise.wav 12000
+check "fixes: loud stereo noise at 12,000 Hz becomes AAC instead of ending the program" as_aac noise 128000 384000
+python3 damaged_make.py hiss $FX/hiss.wav 16000
+check "fixes: loud noise at 16,000 Hz becomes AAC at 192 kbit/s" as_aac hiss 192000 384000
 python3 damaged_make.py fields $FX/fields.h264
 check "fixes: H.264 in which every picture lacks its second field still shows its pictures" eval '[ $($A decode $FX/fields.h264 2> /dev/null | wc -c) = 18432 ]'
 python3 damaged_make.py vast $FX/vast.ivf

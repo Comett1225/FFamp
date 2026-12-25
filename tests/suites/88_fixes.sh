@@ -30,6 +30,8 @@ python3 damaged_make.py loud $FX/loud.wav
 check "fixes: sound with impossible samples becomes an MP3 instead of ending the program" eval '$A extract-audio $FX/loud.wav $FX/loud.mp3 --mp3 > /dev/null 2>&1 && [ $($A adecode $FX/loud.mp3 2> /dev/null | wc -c) = 176400 ]'
 python3 damaged_make.py clicks $FX/clicks.wav
 check "fixes: single clicks become AAC instead of ending the program" eval '$A extract-audio $FX/clicks.wav $FX/clicks.m4a --aac --bitrate 128000 > /dev/null 2>&1 && [ $($A adecode $FX/clicks.m4a 2> /dev/null | wc -c) = 196608 ]'
+python3 damaged_make.py fields $FX/fields.h264
+check "fixes: H.264 in which every picture lacks its second field still shows its pictures" eval '[ $($A decode $FX/fields.h264 2> /dev/null | wc -c) = 18432 ]'
 python3 damaged_make.py vast $FX/vast.ivf
 check "fixes: a tiny VP9 file that claims 65536x65536 pixels is refused at once" fails_saying "did not decode" perl -e 'alarm 5; exec @ARGV' $A decode $FX/vast.ivf
 if have_ffmpeg; then

@@ -115,6 +115,11 @@ def clicks(target):
     open(target, "wb").write(head + body)
 
 
+def fields(target):
+    sets = "67640015ac562444d8088000000300800000190f8a14c4c0", "68f88a3cb22c"
+    open(target, "wb").write(b"".join(b"\0\0\0\1" + bytes.fromhex(unit) for unit in (*sets, "658882031fd7", "658882031fd7", "65888202dfd7eab0")))
+
+
 def vast(target):
     key = bytes.fromhex("824983422ffffffff0000780") + bytes(range(1, 256)) * 2
     open(target, "wb").write(b"DKIF\0\0\x20\0VP90" + struct.pack("<HHIIIIIQ", 64, 64, 30, 1, 1, 0, len(key), 0) + key)
@@ -143,4 +148,4 @@ def held(tool, clean, target, *more):
 
 
 if __name__ == "__main__":
-    {"flv": flv, "stranger": stranger, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "clicks": clicks, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])
+    {"flv": flv, "stranger": stranger, "magic": magic, "huff": huff, "order": order, "lpcm": lpcm, "loud": loud, "clicks": clicks, "fields": fields, "vast": vast, "hevc": hevc, "held": held}[sys.argv[1]](*sys.argv[2:])

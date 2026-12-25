@@ -1,6 +1,9 @@
 #ifndef FFAMP_H264_FFBASE_H
 #define FFAMP_H264_FFBASE_H
 
+#ifndef NDEBUG
+#define NDEBUG
+#endif
 #include <assert.h>
 #include <errno.h>
 #include <inttypes.h>

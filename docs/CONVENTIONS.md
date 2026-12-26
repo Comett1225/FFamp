@@ -175,7 +175,7 @@ capped at one per 8 bytes of the file plus 65536, and at 2^25.
 - Times given to the tools count from the file's zero: the earliest shown sample of any video or sound track, with `Track.delay`
   taken into account.
 - `Progress` is `bool(double fraction)`; returning `false` stops the tool, which then returns `false` with the error `cancelled` and
-  leaves no file. Commands print `progress 0.42` lines and exit with 130 when stopped by SIGINT or SIGTERM.
+  leaves no file. It is asked about five times a second, also while one picture is repeated or silence is written. Commands print `progress 0.42` lines and exit with 130 when stopped by SIGINT or SIGTERM.
 - Tools write through the writers' `<output>.part` files; anything else they create (`<output>.spill.mp4`) is removed on every path.
 - A stream copy that starts inside a sound track takes run-in packets before the cut (AAC 2, Opus and MP3 4, Vorbis 1) and hides
   them with `skip`.

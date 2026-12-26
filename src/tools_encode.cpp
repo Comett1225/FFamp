@@ -101,6 +101,7 @@ struct SoundOut {
     int64_t packets = 0;
     bool backwards = false;
     bool failed = false;
+    Ticker* ticker = nullptr;
     std::vector<float> block;
     std::vector<int16_t> shorts;
 
@@ -138,6 +139,7 @@ struct SoundOut {
     bool advance(double seconds) {
         const int64_t target = seconds >= 1e17 ? total : std::min<int64_t>(total, std::llround(seconds * rate));
         while (done < target && !failed) {
+            if (ticker && !(*ticker)()) return false;
             const size_t frames = size_t(std::min<int64_t>(4096, target - done));
             block.resize(frames * size_t(channels));
             const int64_t at = backwards ? first + total - done - int64_t(frames) : first + done;
@@ -306,6 +308,7 @@ bool compress(const CompressJob& job, const Progress& progress, std::string* err
 
     Scaler scaler(width, height, keeping ? &spec.color : nullptr);
     Ticker ticker{progress};
+    sound.ticker = &ticker;
     const int64_t limit = fixed && ranged ? int64_t(std::ceil(span * fps - 1e-6)) : std::numeric_limits<int64_t>::max();
     const int64_t shownTick = shown == start ? in.tick(start) : decoder.pts(first);
     const int64_t lastEnd = decoder.pts(last) + std::max<int64_t>(probe.duration, 1);
@@ -326,7 +329,7 @@ bool compress(const CompressJob& job, const Progress& progress, std::string* err
             Frame frame = decoder.frame(i);
             Buffer buffer(frame ? scaler.fit(frame) : nullptr);
             if (!buffer.p) return fail(error, "a frame did not decode");
-            for (; next < until; ++next) if (!video.push(buffer.p, next * tick, tick)) return fail(error, video.problem());
+            for (; next < until && ticker(finish > 0 ? double(next) / fps / finish * 0.99 : 0); ++next) if (!video.push(buffer.p, next * tick, tick)) return fail(error, video.problem());
             shownAt = double(next) / fps;
         } else {
             Frame frame = decoder.frame(i);
@@ -339,13 +342,13 @@ bool compress(const CompressJob& job, const Progress& progress, std::string* err
             written = pts + length;
             shownAt = ends;
         }
-        if (!soundUntil(shownAt)) return fail(error, "writing the sound failed");
+        if (!soundUntil(shownAt)) return !ticker.stopped(error) && fail(error, "writing the sound failed");
         if (!ticker(finish > 0 ? shownAt / finish * 0.99 : 0)) break;
     }
     if (ticker.stopped(error)) return false;
     writer->trim(video.track, 0, fixed ? next * tick : written);
     if (!video.finish()) return fail(error, "the encoder failed");
-    if (!soundUntil(1e18) || (encodeSound && !sound.finish())) return fail(error, "writing the sound failed");
+    if (!soundUntil(1e18) || (encodeSound && !sound.finish())) return !ticker.stopped(error) && fail(error, "writing the sound failed");
     if (!writer->finish(error)) return false;
     if (progress) progress(1.0);
     return true;
@@ -420,6 +423,7 @@ bool reverse(const ReverseJob& job, const Progress& progress, ReverseResult* res
     const uint64_t room = std::max<uint64_t>(1, job.memoryBytes / std::max<uint64_t>(frameBytes, 1));
     Scratch scratch{job.output + ".spill.mp4"};
     Ticker ticker{progress};
+    sound.ticker = &ticker;
     const uint32_t total = end - first;
     uint32_t done = 0, spilled = 0;
 
@@ -428,7 +432,7 @@ bool reverse(const ReverseJob& job, const Progress& progress, ReverseResult* res
         const int64_t pts = finish - later;
         const int64_t length = std::max<int64_t>(1, later - decoder.pts(index));
         if (!video.push(buffer, pts, length)) return fail(error, video.problem());
-        if (hasSound && !sound.advance(double(pts + length) / in.track->timescale)) return fail(error, "writing the sound failed");
+        if (hasSound && !sound.advance(double(pts + length) / in.track->timescale)) return !ticker.stopped(error) && fail(error, "writing the sound failed");
         ++done;
         return true;
     };
@@ -491,7 +495,7 @@ bool reverse(const ReverseJob& job, const Progress& progress, ReverseResult* res
     if (ticker.stopped(error)) return false;
     writer->trim(video.track, 0, finish - decoder.pts(first));
     if (!video.finish()) return fail(error, "the encoder failed");
-    if (hasSound && !sound.finish()) return fail(error, "writing the sound failed");
+    if (hasSound && !sound.finish()) return !ticker.stopped(error) && fail(error, "writing the sound failed");
     if (!writer->finish(error)) return false;
     if (result) {
         result->width = width;
@@ -640,13 +644,18 @@ struct JoinPlan {
     int left = 0;
     int top = 0;
     int64_t firstSlot = 0;
-    std::vector<uint32_t> shown;
+    int64_t slots = 0;
     bool sound = false;
     int64_t soundStart = 0;
     int64_t soundLength = 0;
     int64_t lengthUs = 0;
     std::map<std::string, std::string> tags;
 };
+
+int64_t joinSlot(const Clip& clip, uint32_t index, int fps, int64_t tail = 0) {
+    const uint32_t timescale = clip.track->timescale;
+    return nearest(__int128(std::llround(clip.at(index) * timescale) + tail) * fps, timescale);
+}
 
 bool planJoin(const std::string& path, const JoinJob& job, int width, int height, bool heard, JoinPlan& plan, std::string* error) {
     Clip clip;
@@ -669,17 +678,10 @@ bool planJoin(const std::string& path, const JoinJob& job, int width, int height
     plan.left = (width - plan.width) / 2 & ~1;
     plan.top = (height - plan.height) / 2 & ~1;
 
-    auto slot = [&](int64_t tick) { return nearest(__int128(tick) * job.fps, t.timescale); };
-    auto tickOf = [&](uint32_t index) { return std::llround(clip.at(index) * t.timescale); };
     const int64_t tail = t.order.empty() ? 0 : int64_t(t.samples[t.order.back()].duration);
-    plan.firstSlot = slot(tickOf(0));
-    const int64_t end = slot(tickOf(count - 1) + tail);
-    uint32_t index = 0;
-    for (int64_t s = plan.firstSlot; s < end; ++s) {
-        while (index + 1 < count && slot(tickOf(index + 1)) <= s) ++index;
-        plan.shown.push_back(index);
-    }
-    const int64_t n = int64_t(plan.shown.size());
+    plan.firstSlot = joinSlot(clip, 0, job.fps);
+    plan.slots = int64_t(std::clamp<__int128>(__int128(joinSlot(clip, count - 1, job.fps, tail)) - plan.firstSlot, 0, int64_t(1) << 40));
+    const int64_t n = plan.slots;
     int64_t videoEnd = 0;
     if (n >= 2) videoEnd = nearest(__int128(slotMicroseconds(plan.firstSlot + n - 1, job.fps)) * n, n - 1);
     else if (n == 1) videoEnd = slotMicroseconds(plan.firstSlot, job.fps);
@@ -711,6 +713,7 @@ struct JoinSound {
     int64_t length = 0;
     int64_t regionEnd = 0;
     bool failed = false;
+    Ticker* ticker = nullptr;
     std::vector<float> block;
     std::vector<int16_t> shorts;
 
@@ -721,6 +724,7 @@ struct JoinSound {
             ++packets;
         };
         while (written < target && !failed) {
+            if (ticker && !(*ticker)()) return false;
             size_t frames = size_t(std::min<int64_t>(4096, target - written));
             const int64_t at = written - start;
             const bool quiet = !pcm || at < 0 || at >= length;
@@ -783,7 +787,7 @@ bool joinClips(const JoinJob& job, const Progress& progress, std::string* error)
     int64_t slots = 0;
     for (size_t k = 0; k < plans.size(); ++k) {
         if (!planJoin(job.inputs[k], job, width, height, heard, plans[k], error)) return false;
-        slots += int64_t(plans[k].shown.size());
+        slots += plans[k].slots;
     }
 
     auto writer = Writer::open(job.output, error);
@@ -822,6 +826,7 @@ bool joinClips(const JoinJob& job, const Progress& progress, std::string* error)
     FrameRateSync sync;
     sync.fps = job.fps;
     Ticker ticker{progress};
+    sound.ticker = &ticker;
     int64_t delta = 0, frames = 0;
     for (size_t k = 0; k < plans.size() && !ticker.cancelled; ++k) {
         const JoinPlan& plan = plans[k];
@@ -835,7 +840,7 @@ bool joinClips(const JoinJob& job, const Progress& progress, std::string* error)
             sound.length = plan.soundLength;
             sound.regionEnd = k + 1 < plans.size() ? std::max(sound.start + sound.length, nearest(__int128(delta + plan.lengthUs) * kJoinRate, 1000000)) : sound.start + sound.length;
         }
-        if (!plan.shown.empty()) {
+        if (plan.slots) {
             Clip clip;
             if (!clip.open(job.inputs[k], error)) return false;
             const size_t luma = size_t(width) * size_t(height), chroma = size_t(width / 2) * size_t(height / 2);
@@ -845,9 +850,9 @@ bool joinClips(const JoinJob& job, const Progress& progress, std::string* error)
             const int w = sideways ? plan.height : plan.width, h = sideways ? plan.width : plan.height;
             const int keptWidth = plan.width & ~1, keptHeight = plan.height & ~1;
             const size_t sourceLuma = size_t(plan.width) * size_t(plan.height), sourceChroma = size_t((plan.width + 1) / 2) * size_t((plan.height + 1) / 2);
-            uint32_t decoded = UINT32_MAX;
-            for (size_t j = 0; j < plan.shown.size(); ++j) {
-                const uint32_t index = plan.shown[j];
+            uint32_t index = 0, decoded = UINT32_MAX;
+            for (int64_t j = 0; j < plan.slots; ++j) {
+                while (index + 1 < clip.decoder->frames() && joinSlot(clip, index + 1, job.fps) <= plan.firstSlot + j) ++index;
                 if (index != decoded) {
                     const Frame frame = clip.decoder->frame(index);
                     if (!frame) return fail(error, "a frame did not decode");
@@ -876,15 +881,15 @@ bool joinClips(const JoinJob& job, const Progress& progress, std::string* error)
                     decoded = index;
                 }
                 int64_t pts = 0;
-                if (sync.place(slotMicroseconds(plan.firstSlot + int64_t(j), job.fps) + delta, pts)) {
+                if (sync.place(slotMicroseconds(plan.firstSlot + j, job.fps) + delta, pts)) {
                     if (!video.pushI420(canvas.data(), pts, 1)) return fail(error, video.problem());
                     ++frames;
                 }
-                if (heard && !sound.feed(nearest(__int128(sync.next) * kJoinRate, job.fps))) return fail(error, "writing the sound failed");
+                if (heard && !sound.feed(nearest(__int128(sync.next) * kJoinRate, job.fps))) return !ticker.stopped(error) && fail(error, "writing the sound failed");
                 if (!ticker(double(frames) / double(std::max<int64_t>(slots, 1)) * 0.99)) break;
             }
         }
-        if (heard && !ticker.cancelled && !sound.feed(sound.regionEnd)) return fail(error, "writing the sound failed");
+        if (heard && !ticker.cancelled && !sound.feed(sound.regionEnd)) return !ticker.stopped(error) && fail(error, "writing the sound failed");
         delta += plan.lengthUs;
     }
     if (ticker.stopped(error)) return false;

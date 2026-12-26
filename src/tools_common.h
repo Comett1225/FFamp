@@ -1,6 +1,7 @@
 #pragma once
 #include "absent/audio.h"
 #include "absent/tools.h"
+#include <chrono>
 
 namespace absent {
 
@@ -8,7 +9,9 @@ struct Ticker {
     const Progress& progress;
     bool cancelled = false;
     double last = -1;
+    std::chrono::steady_clock::time_point asked{};
     bool operator()(double fraction);
+    bool operator()() { return (*this)(last); }
     bool stopped(std::string* error) const;
 };
 

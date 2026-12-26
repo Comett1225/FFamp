@@ -10,9 +10,11 @@ namespace absent {
 
 bool Ticker::operator()(double fraction) {
     if (cancelled) return false;
-    fraction = std::clamp(fraction, 0.0, 1.0);
-    if (fraction < last + 0.001 && fraction < 1) return true;
+    fraction = std::max(std::clamp(fraction, 0.0, 1.0), last);
+    const auto now = std::chrono::steady_clock::now();
+    if (fraction < last + 0.001 && fraction < 1 && now - asked < std::chrono::milliseconds(200)) return true;
     last = fraction;
+    asked = now;
     if (progress && !progress(fraction)) cancelled = true;
     return !cancelled;
 }

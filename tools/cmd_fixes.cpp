@@ -2617,6 +2617,58 @@ bool proxyKeys() {
     return longest < most;
 }
 
+bool cancelInGap() {
+    auto source = Reader::open(fixtures + "/formats/avi_mpeg1_pcm.avi");
+    const Track* pictures = source ? source->first(Kind::Video) : nullptr;
+    const Track* sound = source ? source->first(Kind::Audio) : nullptr;
+    if (!pictures || !sound || pictures->samples.size() < 2) return false;
+    auto still = [&](const std::string& path, int64_t hours) {
+        auto writer = Writer::open(path);
+        if (!writer) return false;
+        TrackSpec spec = specOf(*pictures);
+        spec.timescale = 1000;
+        const int video = writer->add(spec), audio = writer->add(specOf(*sound));
+        std::vector<uint8_t> data;
+        auto put = [&](int out, const Track& t, uint32_t i, int64_t at, int64_t duration) {
+            data.resize(t.samples[i].size);
+            return source->read(t, i, data.data()) && writer->write(out, data.data(), data.size(), at, at, duration, t.samples[i].sync);
+        };
+        return put(video, *pictures, 0, 0, hours * 3600000) && put(audio, *sound, 0, 0, sound->samples[0].duration) && put(video, *pictures, 1, hours * 3600000, 40) && writer->finish();
+    };
+    const std::string hour = scratch("still_hour.mp4"), night = scratch("still_night.mp4");
+    if (!still(hour, 1) || !still(night, 8)) return false;
+    auto heard = [](const char* what, const std::function<bool(const Progress&, std::string*)>& work) {
+        std::string error;
+        const auto start = std::chrono::steady_clock::now();
+        const bool made = work([&](double) { return std::chrono::steady_clock::now() - start < std::chrono::milliseconds(300); }, &error);
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        printf("%s: %s after %.1f s\n", what, error.c_str(), seconds);
+        return !made && error == "cancelled" && seconds < 5;
+    };
+    CompressJob small;
+    small.input = hour;
+    small.output = scratch("still_small.mp4");
+    small.fpsNumerator = 30;
+    small.sound = SoundChoice::Aac;
+    small.audioBitrate = 128000;
+    small.software = true;
+    bool ok = heard("compress", [&](const Progress& progress, std::string* error) { return compress(small, progress, error); });
+#ifndef __APPLE__
+    ReverseJob backwards;
+    backwards.input = night;
+    backwards.output = scratch("still_reversed.mp4");
+    ok = heard("reverse", [&](const Progress& progress, std::string* error) { return absent::reverse(backwards, progress, nullptr, error); }) && ok;
+    JoinJob joined;
+    joined.inputs = {hour, hour};
+    joined.output = scratch("still_joined.mp4");
+    joined.width = 160;
+    joined.height = 120;
+    joined.audioBitrate = 128000;
+    ok = heard("join", [&](const Progress& progress, std::string* error) { return joinClips(joined, progress, error); }) && ok;
+#endif
+    return ok;
+}
+
 bool captureStill() {
     CaptureSpec spec;
     spec.video = kTestDevice;
@@ -2716,7 +2768,7 @@ const std::pair<const char*, std::function<bool()>> kChecks[] = {
     {"writer-suffix", writerSuffix}, {"pcm-labels", pcmLabels}, {"creation-time", creationTime}, {"sample-entry-names", sampleEntryNames},
     {"mkv-track-cap", mkvTrackCap}, {"late-opus", lateOpus}, {"frames-from-zero", framesFromZero}, {"leading-pictures", leadingPictures},
     {"flac-successors", flacSuccessors}, {"compress-lead", compressLead}, {"ivf-shared-stamp", ivfSharedStamp}, {"kept-on-failure", keptOnFailure},
-    {"same-input", sameInput}, {"proxy-keys", proxyKeys}, {"capture-still", captureStill}, {"layer-one", layerOne}, {"probe-rate-budget", probeRateBudget},
+    {"same-input", sameInput}, {"proxy-keys", proxyKeys}, {"cancel-in-gap", cancelInGap}, {"capture-still", captureStill}, {"layer-one", layerOne}, {"probe-rate-budget", probeRateBudget},
     {"own-video-shapes", ownVideoShapes}, {"vc1-concealed", vc1Concealed}, {"vc1-before-anchor", vc1BeforeAnchor}, {"mix-wide", mixWide}, {"speech-shapes", speechShapes}, {"quarter-chroma", quarterChroma},
 };
 

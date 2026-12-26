@@ -13,7 +13,7 @@ const uint32_t kEbml = 0x1A45DFA3, kDocType = 0x4282, kSegment = 0x18538067, kSe
 const uint32_t kCluster = 0x1F43B675, kCues = 0x1C53BB6B, kAttachments = 0x1941A469, kChapters = 0x1043A770, kTags = 0x1254C367;
 const uint32_t kVoid = 0xEC, kChecksum = 0xBF, kTimestampScale = 0x2AD7B1, kTitle = 0x7BA9;
 const uint32_t kTrackEntry = 0xAE, kTrackNumber = 0xD7, kTrackType = 0x83, kCodecId = 0x86, kCodecPrivate = 0x63A2, kDefaultDuration = 0x23E383;
-const uint32_t kCodecDelay = 0x56AA, kLanguage = 0x22B59C, kVideo = 0xE0, kPixelWidth = 0xB0, kPixelHeight = 0xBA, kInterlaced = 0x9A, kColour = 0x55B0;
+const uint32_t kCodecDelay = 0x56AA, kLanguage = 0x22B59C, kName = 0x536E, kVideo = 0xE0, kPixelWidth = 0xB0, kPixelHeight = 0xBA, kInterlaced = 0x9A, kColour = 0x55B0;
 const uint32_t kMatrix = 0x55B1, kRange = 0x55B9, kTransfer = 0x55BA, kPrimaries = 0x55BB, kAudio = 0xE1, kSamplingFrequency = 0xB5, kChannels = 0x9F;
 const uint32_t kBitDepth = 0x6264, kContentEncodings = 0x6D80, kContentEncoding = 0x6240, kContentCompression = 0x5034, kCompressionKind = 0x4254;
 const uint32_t kCompressionSettings = 0x4255, kContentEncryption = 0x5035;
@@ -420,6 +420,7 @@ public:
                 else if (field == kDefaultDuration) lane.defaultDuration = number(body);
                 else if (field == kCodecDelay) lane.codecDelay = number(body);
                 else if (field == kLanguage) t.language = text(body);
+                else if (field == kName) t.title = text(body);
                 else if (field == kVideo) {
                     children(body, [&](uint32_t inner, View value) {
                         if (inner == kPixelWidth) t.width = int(std::min<uint64_t>(number(value), 65535));

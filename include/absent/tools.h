@@ -31,7 +31,7 @@ bool compress(const CompressJob& job, const Progress& progress, std::string* err
 
 bool trimCopy(const std::string& input, const std::string& output, int64_t startUs, int64_t endUs, const Progress& progress, std::string* error = nullptr);
 
-bool extractAudio(const std::string& input, const std::string& output, SoundChoice how, int bitrate, const Progress& progress, std::string* error = nullptr);
+bool extractAudio(const std::string& input, const std::string& output, SoundChoice how, int bitrate, const Progress& progress, std::string* error = nullptr, int track = -1, int64_t startUs = 0);
 const char* audioCopyExtension(uint32_t codec);
 
 struct ReverseJob {

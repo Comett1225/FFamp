@@ -49,7 +49,7 @@ struct SoundPlan {
     double start = 0;
 };
 
-bool soundPlan(Reader& reader, bool mp3, SoundPlan& plan, std::string* error);
+bool soundPlan(Reader& reader, bool mp3, SoundPlan& plan, std::string* error, int index = -1);
 
 double fileSeconds(const Reader& reader, double zero);
 bool joinCopies(const JoinJob& job, const Progress& progress, std::string* error);

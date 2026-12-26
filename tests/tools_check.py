@@ -408,6 +408,25 @@ def quiet_until(path, moment):
     return report(before < 0.01 and after > 0.05, "silence up to %.3f s (peak %.4f), sound after it (peak %.3f)" % (moment, before, after))
 
 
+def only_tone(path, hertz, start, end):
+    sound = pcm(path).mean(axis=1)
+    step = 480
+    waves = {hz: numpy.exp(-2j * numpy.pi * hz * numpy.arange(step) / 48000) for hz in (440, 1200, 3000)}
+    heard = []
+    for n in range(len(sound) // step):
+        part = sound[n * step:(n + 1) * step]
+        power = {hz: abs(numpy.sum(part * wave)) / step for hz, wave in waves.items()}
+        best = max(power, key=power.get)
+        if power[best] > 0.004:
+            heard.append((n, best))
+    if not heard:
+        return report(False, "no tone at all")
+    first, last, length = heard[0][0] / 100, (heard[-1][0] + 1) / 100, len(sound) / 48000
+    tones = {hz for _, hz in heard[3:-3]}
+    kept = abs(first - float(start)) < 0.04 and abs(last - float(end)) < 0.06 and abs(length - float(end)) < 0.08
+    return report(tones == {int(hertz)} and kept, "tones %s from %.2f to %.2f s, file %.2f s" % (sorted(tones), first, last, length))
+
+
 def flashes_and_beeps(path):
     video = tracks(path)["video"]
     times = [(pts - video["start"]) / video["timescale"] for pts in shown(video)]

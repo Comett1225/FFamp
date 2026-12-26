@@ -48,6 +48,31 @@ check "extract MP3 by copy into an .mp3 file keeps every packet" judged same_pac
 check "copying Vorbis into M4A is refused with the right extension named" refused $T/no.m4a tool extract-audio fixtures/readers/vp8_vorbis.webm $T/no.m4a
 check "the refusal names .mka" grep -q "\.mka" $T/last.log
 check "a file without sound is refused" refused $T/no2.m4a tool extract-audio fixtures/probe/vfr.mp4 $T/no2.m4a --aac
+if have_ffmpeg; then
+    PLAIN="-f lavfi -i color=c=0x305070:s=320x240:r=30:d=6" SOFT="-c:v libx264 -preset ultrafast -pix_fmt yuv420p"
+    LOW="-f lavfi -i sine=frequency=440:sample_rate=48000:duration=6" HIGH="sine=frequency=1200:sample_rate=48000" TOP="-f lavfi -i sine=frequency=3000:sample_rate=48000:duration=4"
+    $F $PLAIN $LOW -f lavfi -i $HIGH:duration=6 -map 0 -map 1 -map 2 $SOFT -c:a aac -b:a 128k -ac 2 -metadata:s:a:0 title=Game -metadata:s:a:1 title=Mic $T/two.mp4
+    $F $PLAIN $LOW -f lavfi -i $HIGH:duration=6 $TOP -map 0 -map 1 -map 2 -map 3 $SOFT -c:a:0 libopus -c:a:1 ac3 -c:a:2 pcm_s16le -ac:a:1 6 -metadata:s:a:1 title=Surround $T/three.mkv
+    for kind in mp4 mkv; do $F $PLAIN $LOW -itsoffset 2 -f lavfi -i $HIGH:duration=3 -map 0 -map 1 -map 2 $SOFT -c:a aac -b:a 128k -ac 2 $T/late.$kind; done
+    for how in "" --aac --mp3; do
+        name=$T/one_of.$([ "$how" = --mp3 ] && echo mp3 || echo m4a)
+        for case in "two.mp4 1 440 0 6" "two.mp4 2 1200 0 6" "three.mkv 1 440 0 6" "three.mkv 2 1200 0 6" "three.mkv 3 3000 0 4" "late.mp4 2 1200 2 5" "late.mkv 2 1200 2 5"; do
+            read -r file index hertz from to <<< "$case"
+            if [ -z "$how" ] && [ $file != two.mp4 ]; then continue; fi
+            tool extract-audio $T/$file $name --track $index $how
+            check "extract track $index of $file ${how:-by copy}: only its own tone, in its place" judged only_tone $name $hertz $from $to
+        done
+    done
+    check "copying a track that starts late is refused" refused $T/late.m4a tool extract-audio $T/late.mp4 $T/late.m4a --track 2
+    tool extract-audio $T/two.mp4 $T/cut.m4a --track 2 --start 1.5
+    check "a copied track starts at the asked time" judged only_tone $T/cut.m4a 1200 0 4.5
+    check "the video track is no sound track" refused $T/none.m4a tool extract-audio $T/two.mp4 $T/none.m4a --track 0
+    check "a track number past the end is refused" refused $T/none.m4a tool extract-audio $T/two.mp4 $T/none.m4a --track 9
+    check "the probe names the tracks of an MP4 file" [ "$($A probe --json $T/two.mp4 | grep -o '"title":"[^"]*"' | tr '\n' ' ')" = '"title":"Game" "title":"Mic" ' ]
+    check "the probe names the track of a Matroska file" [ "$($A probe --json $T/three.mkv | grep -o '"title":"[^"]*"')" = '"title":"Surround"' ]
+else
+    skip "extracting one of several sound tracks (needs FFmpeg to make the files)"
+fi
 
 tool compress $FX/clip.mp4 $T/small.mp4 --start 0.5 --end 2.5 --size 160x90 --fps 15 --bitrate 200000 --audio aac --audio-bitrate 64000
 check "compress 0.5 to 2.5 s, 160x90, 15 fps, 200 kbit/s, AAC: size, frames, bitrate, sound, right pictures" judged compress $FX/clip.mp4 $T/small.mp4 160 90 15 0.5 2.5 200000 aac

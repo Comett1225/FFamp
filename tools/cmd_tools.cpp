@@ -82,23 +82,24 @@ int trim(const Args& args) {
 }
 
 int extractAudio(const Args& args) {
-    if (args.plain.size() < 2) return fail("extract-audio needs <in> <out> [--mp3 | --aac] [--bitrate bits]; without --mp3 or --aac the sound is copied");
+    if (args.plain.size() < 2) return fail("extract-audio needs <in> <out> [--mp3 | --aac] [--bitrate bits] [--track index [--start seconds]]; without --mp3 or --aac the sound is copied");
     std::string error;
     std::string output = args.plain[1];
     const SoundChoice how = args.has("mp3") ? SoundChoice::Mp3 : args.has("aac") ? SoundChoice::Aac : SoundChoice::Copy;
+    const int index = int(args.number("track", -1));
     if (!hasExtension(output)) {
         const char* extension = how == SoundChoice::Mp3 ? "mp3" : "m4a";
         if (how == SoundChoice::Copy) {
             auto reader = Reader::open(args.plain[0], &error);
             if (!reader) return fail(error);
-            const Track* track = reader->first(Kind::Audio);
+            const Track* track = reader->pick(Kind::Audio, index);
             if (!track) return fail("no audio track");
             extension = audioCopyExtension(track->codec);
         }
         output += std::string(".") + extension;
         printf("output %s\n", output.c_str());
     }
-    return done(absent::extractAudio(args.plain[0], output, how, int(args.number("bitrate", 128000)), watcher(), &error), error);
+    return done(absent::extractAudio(args.plain[0], output, how, int(args.number("bitrate", 128000)), watcher(), &error, index, microseconds(args, "start")), error);
 }
 
 int reverse(const Args& args) {

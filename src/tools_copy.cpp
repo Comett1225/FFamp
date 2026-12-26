@@ -55,6 +55,7 @@ TrackSpec specFor(const Track& t) {
 namespace {
 
 const double kForever = std::numeric_limits<double>::infinity();
+const double kUnheard = 0.02;
 
 int64_t firstShown(const Track& t) {
     int64_t first = std::numeric_limits<int64_t>::max();
@@ -309,8 +310,8 @@ int nearestRate(int rate, std::initializer_list<int> allowed) {
 
 }
 
-bool soundPlan(Reader& reader, bool mp3, SoundPlan& plan, std::string* error) {
-    const Track* track = reader.first(Kind::Audio);
+bool soundPlan(Reader& reader, bool mp3, SoundPlan& plan, std::string* error, int index) {
+    const Track* track = reader.pick(Kind::Audio, index);
     if (!track) return fail(error, "no audio track");
     auto decoder = AudioDecoder::open(reader, *track, error);
     if (!decoder) return false;
@@ -321,16 +322,21 @@ bool soundPlan(Reader& reader, bool mp3, SoundPlan& plan, std::string* error) {
     return true;
 }
 
-bool extractAudio(const std::string& input, const std::string& output, SoundChoice how, int bitrate, const Progress& progress, std::string* error) {
+bool extractAudio(const std::string& input, const std::string& output, SoundChoice how, int bitrate, const Progress& progress, std::string* error, int index, int64_t startUs) {
     if (sameFile(input, output)) return fail(error, "the output would replace the input");
     Source source;
     if (!openSource(input, source, error)) return false;
-    const Track* track = source.reader->first(Kind::Audio);
+    const Track* track = source.reader->pick(Kind::Audio, index);
     if (!track) return fail(error, "no audio track");
+    const double from = double(startUs) / 1e6;
+    const double late = index < 0 ? 0 : clockOf(*track, firstShown(*track)) - source.zero - from;
+    const Track* picture = source.reader->first(Kind::Video);
+    if (picture && late > picture->seconds()) return fail(error, "this sound starts after the last picture");
     Ticker ticker{progress};
     if (how == SoundChoice::Copy) {
+        if (late > kUnheard) return fail(error, "this sound starts after the picture, encode it to keep its place");
         std::vector<Piece> pieces(1);
-        if (!planPiece(*source.reader, *track, source.zero, 0, kForever, true, pieces[0])) return fail(error, "no audio track");
+        if (!planPiece(*source.reader, *track, source.zero, from, kForever, late >= 0, pieces[0])) return fail(error, "no audio track");
         if (track->codec == fourcc(".mp3") && endsWith(output, ".mp3")) {
             if (!copyFrames(pieces[0], output, ticker, error)) return false;
             if (progress) progress(1.0);
@@ -344,18 +350,18 @@ bool extractAudio(const std::string& input, const std::string& output, SoundChoi
     }
     if (how != SoundChoice::Aac && how != SoundChoice::Mp3) return fail(error, "choose copy, AAC or MP3");
     SoundPlan plan;
-    if (!soundPlan(*source.reader, how == SoundChoice::Mp3, plan, error)) return false;
-    auto pcm = PcmReader::open(input, plan.rate, plan.channels, error);
+    if (!soundPlan(*source.reader, how == SoundChoice::Mp3, plan, error, index)) return false;
+    auto pcm = PcmReader::open(input, plan.rate, plan.channels, error, index);
     if (!pcm) return false;
     auto writer = AudioFileWriter::open(output, how == SoundChoice::Mp3 ? AudioFormat::Mp3 : AudioFormat::Aac, plan.rate, plan.channels, bitrate, error);
     if (!writer) return false;
-    const int64_t length = pcm->length();
+    const int64_t length = pcm->length(), begin = -std::llround(late * plan.rate);
     std::vector<float> block(size_t(8192) * size_t(plan.channels));
-    for (int64_t at = 0; at < length;) {
+    for (int64_t at = begin; at < length;) {
         const size_t frames = size_t(std::min<int64_t>(8192, length - at));
         if (!pcm->read(at, frames, block.data()) || !writer->write(block.data(), frames)) return fail(error, "encoding the sound failed");
         at += int64_t(frames);
-        if (!ticker(double(at) / double(length) * 0.99)) break;
+        if (!ticker(double(at - begin) / double(length - begin) * 0.99)) break;
     }
     if (ticker.stopped(error)) return false;
     if (!writer->finish(error)) return false;

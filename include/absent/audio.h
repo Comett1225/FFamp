@@ -47,7 +47,7 @@ double mixPeak(int inChannels, int outChannels);
 
 class PcmReader {
 public:
-    static std::unique_ptr<PcmReader> open(const std::string& path, int rate, int channels, std::string* error = nullptr);
+    static std::unique_ptr<PcmReader> open(const std::string& path, int rate, int channels, std::string* error = nullptr, int track = -1);
     ~PcmReader();
     int sampleRate() const;
     int channels() const;

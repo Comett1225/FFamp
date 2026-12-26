@@ -735,6 +735,7 @@ void trak(View v, Pending& p) {
         if (type == fourcc("tkhd")) header(body, p.track);
         else if (type == fourcc("edts")) boxes(body, [&](uint32_t inner, View content) { if (inner == fourcc("elst")) edits(content, p); });
         else if (type == fourcc("mdia")) media(body, p);
+        else if (type == fourcc("udta")) boxes(body, [&](uint32_t inner, View content) { if (inner == fourcc("name")) p.track.title = textOf(content); });
     });
 }
 

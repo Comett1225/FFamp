@@ -79,7 +79,7 @@ struct PcmReader::Impl {
 PcmReader::PcmReader() : impl(new Impl) {}
 PcmReader::~PcmReader() = default;
 
-std::unique_ptr<PcmReader> PcmReader::open(const std::string& path, int rate, int channels, std::string* error) {
+std::unique_ptr<PcmReader> PcmReader::open(const std::string& path, int rate, int channels, std::string* error, int index) {
     auto fail = [&](const char* text) {
         if (error) *error = text;
         return nullptr;
@@ -89,7 +89,7 @@ std::unique_ptr<PcmReader> PcmReader::open(const std::string& path, int rate, in
     Impl& r = *reader->impl;
     r.file = Reader::open(path, error);
     if (!r.file) return nullptr;
-    const Track* track = r.file->first(Kind::Audio);
+    const Track* track = r.file->pick(Kind::Audio, index);
     if (!track) return fail("no audio track");
     r.decoder = AudioDecoder::open(*r.file, *track, error);
     if (!r.decoder) return nullptr;

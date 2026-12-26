@@ -770,9 +770,10 @@ std::string probeJson(const std::string& path, bool packets, std::string* error)
             j.close(']');
         }
         std::string language = matroska ? (t.language.empty() ? "eng" : t.language == "und" ? "" : t.language) : t.language;
-        if (!language.empty()) {
+        if (!language.empty() || !t.title.empty()) {
             j.object("tags");
-            j.string("language", language);
+            if (!language.empty()) j.string("language", language);
+            if (!t.title.empty()) j.string("title", t.title);
             j.close('}');
         }
         j.close('}');

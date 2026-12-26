@@ -93,6 +93,12 @@ Not done: more than two channels in re-encoded sound; a choice of scaling filter
 - **MP3**: LAME, constant bitrate, at the source's sample rate (as `libmp3lame` does).
 - Sources with more than two channels are mixed to stereo for both encoders. FFmpeg does that for MP3 and keeps 5.1 for AAC.
 - The LAME information frame is not carried over when MP3 frames are copied into an `.mp3` file.
+- **One of several tracks** (`track`, `--track`): the index in `Reader::tracks()`, the same number the probe prints; without it the first
+  sound track is taken from its own first sample, as before. A chosen track keeps its place: the new file begins `startUs` after the
+  start of the input. Sound before that is cut (sample-exact, by edit list when copied). A track that starts later gets silence in front
+  when it is encoded; copying it is refused from 20 ms on, because players do not agree on an empty start.
+- `Track::title` is the name of a track (Matroska `Name`, MP4 and MOV `udta/name`, both written by OBS); the probe prints it as the
+  tag `title`.
 
 ## Reverse (`absent::reverse`)
 

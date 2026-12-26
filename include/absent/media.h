@@ -56,6 +56,7 @@ struct Track {
     int64_t delay = 0;
     uint32_t frameStep = 0;
     std::string language;
+    std::string title;
     uint32_t configType = 0;
     std::vector<uint8_t> config;
     Color color;
@@ -79,6 +80,7 @@ public:
     virtual double statedSeconds() const;
     virtual const std::vector<uint8_t>& attachedPicture() const;
     const Track* first(Kind kind) const;
+    const Track* pick(Kind kind, int index) const;
 };
 
 class Mp4Reader : public Reader {

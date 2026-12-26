@@ -113,6 +113,13 @@ const Track* Reader::first(Kind kind) const {
     return nullptr;
 }
 
+const Track* Reader::pick(Kind kind, int index) const {
+    if (index < 0) return first(kind);
+    if (size_t(index) >= tracks().size()) return nullptr;
+    const Track& t = tracks()[size_t(index)];
+    return t.kind == kind && !t.samples.empty() ? &t : nullptr;
+}
+
 std::unique_ptr<Reader> Reader::open(const std::string& path, std::string* error) {
     FILE* file = openRead(path);
     if (!file) {

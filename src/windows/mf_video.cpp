@@ -494,11 +494,13 @@ struct MfVideoEncoder : SoftEncoder {
         DWORD length = 0;
         if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&data, nullptr, &length))) return;
         Packet p;
+        bool key = false;
         NalList vps, sps, pps;
         annexNals(data, length, [&](const uint8_t* unit, size_t size) {
             if (!size) return;
             const int type = spec.hevc ? (unit[0] >> 1) & 63 : unit[0] & 31;
             if ((spec.hevc && type == 35) || (!spec.hevc && type == 9)) return;
+            key |= spec.hevc ? type >= 16 && type <= 21 : type == 5;
             if (spec.hevc ? type == 32 : false) vps.emplace_back(unit, unit + size);
             if (spec.hevc ? type == 33 : type == 7) sps.emplace_back(unit, unit + size);
             if (spec.hevc ? type == 34 : type == 8) pps.emplace_back(unit, unit + size);
@@ -514,7 +516,7 @@ struct MfVideoEncoder : SoftEncoder {
         UINT64 decodeTime = 0;
         if (SUCCEEDED(sample->GetUINT64(MFSampleExtension_DecodeTimestamp, &decodeTime))) p.dts = std::min(p.pts, fromUnits(int64_t(decodeTime)));
         UINT32 clean = 0;
-        p.sync = SUCCEEDED(sample->GetUINT32(MFSampleExtension_CleanPoint, &clean)) && clean;
+        p.sync = key || (SUCCEEDED(sample->GetUINT32(MFSampleExtension_CleanPoint, &clean)) && clean);
         if (!p.data.empty()) sink(std::move(p));
     }
 

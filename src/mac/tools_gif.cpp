@@ -9,9 +9,9 @@ namespace absent {
 
 namespace {
 
-const int64_t kMostPixels = 2048 * 2048;
+const int64_t kMostPixels = 4096 * 4096;
 const size_t kMostFrames = 3000;
-const int64_t kMostWork = 600000000;
+const int64_t kMostWork = 12000000000;
 const int64_t kLongest = 10 * 60 * 1000;
 
 struct Held {

@@ -557,6 +557,7 @@ bool gifToVideo(const std::string& input, const std::string& colour, const std::
             spec.width = even(info.width * scale);
             spec.height = even(info.height * scale);
             if (spec.width > 8192 || spec.height > 8192) continue;
+            spec.bitrate = std::clamp<int64_t>(int64_t(spec.width) * spec.height * 8, 20000000, 60000000);
             if (colourVideo.open(spec, 0, *colourFile, error)) {
                 opened = true;
                 break;

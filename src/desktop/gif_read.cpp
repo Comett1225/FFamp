@@ -9,9 +9,9 @@ namespace absent {
 
 namespace {
 
-const int64_t kMostPixels = 2048 * 2048;
+const int64_t kMostPixels = 4096 * 4096;
 const size_t kMostFrames = 3000;
-const int64_t kMostWork = 600000000;
+const int64_t kMostWork = 12000000000;
 const int64_t kLongest = 10 * 60 * 1000;
 
 bool fail(std::string* error, const char* text) {
@@ -25,8 +25,9 @@ struct GifFrame {
     int dispose = 0;
     int clear = -1;
     int delay = 0;
+    int minimum = 0;
     std::vector<uint8_t> palette;
-    std::vector<uint8_t> indexes;
+    std::vector<uint8_t> data;
 };
 
 struct Cursor {
@@ -179,18 +180,13 @@ bool gifRead(const std::string& path, GifInfo& info, const std::function<bool(ui
             } else {
                 f.palette = global;
             }
-            const int minimum = c.u8();
-            std::vector<uint8_t> data;
-            if (!c.blocks(&data) || f.width <= 0 || f.height <= 0 || f.palette.empty() || int64_t(f.width) * f.height > kMostPixels) {
+            f.minimum = c.u8();
+            if (!c.blocks(&f.data) || f.width <= 0 || f.height <= 0 || f.palette.empty() || int64_t(f.width) * f.height > kMostPixels) {
                 if (frames.empty()) return fail(error, "the GIF is damaged");
                 break;
             }
             decodedPixels += int64_t(f.width) * f.height;
             if (decodedPixels > kMostWork || int64_t(frames.size() + 1) * info.width * info.height > kMostWork) return fail(error, "the GIF is too large");
-            if (!unpack(minimum, data, size_t(f.width) * size_t(f.height), f.indexes)) {
-                if (frames.empty()) return fail(error, "the GIF is damaged");
-                break;
-            }
             frames.push_back(std::move(f));
         } else if (kind != 0) {
             break;
@@ -207,9 +203,16 @@ bool gifRead(const std::string& path, GifInfo& info, const std::function<bool(ui
     if (!gifVideoSize(info.width, info.height, info.videoWidth, info.videoHeight)) return fail(error, "the GIF is too large");
 
     const size_t stride = size_t(info.width) * 4;
-    std::vector<uint8_t> canvas(stride * size_t(info.height), 0), kept;
+    std::vector<uint8_t> canvas(stride * size_t(info.height), 0), kept, indexes;
     for (size_t i = 0; i < frames.size(); ++i) {
         const GifFrame& f = frames[i];
+        if (!unpack(f.minimum, f.data, size_t(f.width) * size_t(f.height), indexes)) {
+            if (i == 0) return fail(error, "the GIF is damaged");
+            info.delaysMs.resize(i);
+            info.durationMs = 0;
+            for (int delay : info.delaysMs) info.durationMs += delay;
+            break;
+        }
         if (f.dispose == 3) kept = canvas;
         const int passes[4][2] = {{0, 8}, {4, 8}, {2, 4}, {1, 2}};
         int row = 0;
@@ -218,7 +221,7 @@ bool gifRead(const std::string& path, GifInfo& info, const std::function<bool(ui
             for (int y = start; y < f.height; y += step, ++row) {
                 const int canvasY = f.y + y;
                 if (canvasY < 0 || canvasY >= info.height) continue;
-                const uint8_t* line = f.indexes.data() + size_t(row) * size_t(f.width);
+                const uint8_t* line = indexes.data() + size_t(row) * size_t(f.width);
                 for (int x = 0; x < f.width; ++x) {
                     const int canvasX = f.x + x;
                     if (canvasX >= info.width) break;
